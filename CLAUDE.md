@@ -31,6 +31,8 @@ make traefik-ip             # Print the LoadBalancer IP assigned to Traefik
 make homarr-secret              # Create the Homarr DB encryption key secret (auto-generated)
 make cloudflared-secret TUNNEL_TOKEN=<token>  # Create the Cloudflare Tunnel token secret
 make litellm-secret OPENAI_API_KEY=sk-... ANTHROPIC_API_KEY=sk-ant-...  # Create LiteLLM API key secrets
+make brain-capture-secret          # Create the brain-capture API key secret (auto-generated)
+make brain-capture-litellm-key     # Copy LiteLLM master key into brain-capture namespace
 ```
 
 For ad-hoc operations not covered by the Makefile:
@@ -50,7 +52,7 @@ kubectl patch application <app-name> -n argocd --type merge -p '{"operation":{"i
 1. Wave 1: MetalLB, cert-manager, metrics-server, argocd-config
 2. Wave 2: local-path-provisioner, cert-issuer
 3. Wave 3: Traefik (depends on MetalLB for LoadBalancer IP)
-4. Wave 4: Applications (Homarr, Prometheus stack, Uptime Kuma, Ollama + Open WebUI, LiteLLM, Cloudflared)
+4. Wave 4: Applications (Homarr, Prometheus stack, Uptime Kuma, Ollama + Open WebUI, LiteLLM, Cloudflared, Syncthing, brain-capture, Whisper)
 5. Wave 5: ingress-routes (Traefik IngressRoutes for all services)
 
 **Traffic path:** DNS (`*.lab.hiteshp.in → 192.168.1.200`) → MetalLB → Traefik → services. TLS terminates at Traefik using self-signed certs from cert-manager.
@@ -70,7 +72,10 @@ gitops/
     ├── monitoring-namespace/ # Namespace for Prometheus/Grafana/Uptime-Kuma
     ├── ollama/               # Ollama (GPU) + Open WebUI Deployments, Services, PVCs
     ├── litellm/              # LiteLLM proxy (OpenAI-compatible API aggregating Ollama + cloud providers)
-    └── cloudflared/          # Cloudflare Tunnel Deployment (token secret created via make)
+    ├── cloudflared/          # Cloudflare Tunnel Deployment (token secret created via make)
+    ├── syncthing/            # Syncthing file sync (vault/ ↔ MacBook)
+    ├── brain-capture/        # Go capture API + brain-watcher CronJob (second brain)
+    └── whisper/              # Whisper ASR — speech-to-text for voice notes
 ```
 
 ## Adding a New Application
@@ -102,6 +107,8 @@ Service URLs (add all to `/etc/hosts` pointing at `192.168.1.200`):
 | LiteLLM | `https://litellm.lab.hiteshp.in` | master key from `make litellm-secret` |
 | Immich | `https://immich.lab.hiteshp.in` | first user registered becomes admin |
 | Panjika | `https://panjika.lab.hiteshp.in` · `https://panjika.hiteshpattanayak.com` | Odia almanac 2026–2027, no auth |
+| brain-capture | `https://brain.lab.hiteshp.in` · `https://brain.hiteshpattanayak.com` | API key from `make brain-capture-secret` |
+| Syncthing | `https://syncthing.lab.hiteshp.in` | — |
 
 **Secrets that must be created manually** before ArgoCD deploys the respective app (cannot be stored in Git):
 
@@ -109,9 +116,15 @@ Service URLs (add all to `/etc/hosts` pointing at `192.168.1.200`):
 make homarr-secret                            # Homarr DB encryption key (auto-generated)
 make cloudflared-secret TUNNEL_TOKEN=<token>  # Cloudflare Tunnel token
 make litellm-secret OPENAI_API_KEY=sk-... ANTHROPIC_API_KEY=sk-ant-...  # LiteLLM API keys (master key auto-generated)
+make brain-capture-secret                     # brain-capture API key (auto-generated)
+make brain-capture-litellm-key                # Copy LiteLLM master key into brain-capture namespace
 ```
 
 Get the cloudflared token from Cloudflare Zero Trust → Networks → Tunnels → Create tunnel → Cloudflared. Set the public hostname service to `http://open-webui.ollama.svc.cluster.local:8080`.
+
+The brain-capture tunnel route (`brain.hiteshpattanayak.com`) points to `http://brain-capture.brain-capture.svc.cluster.local:8080` — used by iOS Shortcuts since `brain.lab.hiteshp.in` uses a self-signed cert.
+
+See [SECOND-BRAIN.md](SECOND-BRAIN.md) for full documentation of the second brain system.
 
 ## Gotchas
 
@@ -155,7 +168,10 @@ Traefik uses `tls: {}` in IngressRoutes which means it generates its own self-si
 - **Proper long-term fix**: switch IngressRoutes from `tls: {}` to cert-manager issued certs with a CA ClusterIssuer; then the CA cert can be trusted once system-wide and never changes
 
 **Kubernetes secrets are namespace-scoped**
-A secret in the `litellm` namespace cannot be referenced by a pod in the `ollama` namespace. The LiteLLM master key is duplicated into both namespaces by `make litellm-secret` for this reason.
+A secret in the `litellm` namespace cannot be referenced by a pod in the `ollama` namespace. The LiteLLM master key is duplicated into both namespaces by `make litellm-secret` for this reason. Same applies to `brain-capture` — run `make brain-capture-litellm-key` to copy it there.
+
+**brain-capture image must be manually restarted after pushes**
+ArgoCD doesn't restart pods when only the `latest` image tag changes. After pushing a new brain-capture image, SSH to the homelab and run: `kubectl rollout restart deployment/brain-capture -n brain-capture`
 
 **MetalLB speaker FRR permission denied errors (cosmetic)**
 The MetalLB speaker pod (v0.15.x) logs continuous `permission denied` errors from the FRR sidecar container. This is a known bug — FRR is only used for BGP mode and these errors are harmless in L2 mode. Ignore them.

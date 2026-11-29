@@ -1,0 +1,111 @@
+# Second Brain
+
+A personal knowledge management system running on the K3s homelab. Voice and text notes captured from any device land in an Obsidian vault, auto-titled by an LLM, and backed up nightly.
+
+## Architecture
+
+```
+iPhone/iPad  ──── Text ────▶  POST /capture        ──▶  vault/drafts/
+             ──── Voice ───▶  POST /capture/voice   ──▶  vault/Attachments/
+                                                              │
+MacBook      ──── Obsidian ◀── Syncthing ◀─────────────────┘
+                               (syncs vault/ to all devices)
+                                                              │
+Homelab      ─── brain-watcher CronJob (every 5 min) ────────┘
+                   │
+                   ├── Whisper ASR  →  transcript
+                   └── LiteLLM     →  title  →  vault/drafts/TIMESTAMP-title.md
+```
+
+**Title derivation for text notes** is async: note is written instantly with the first sentence as a placeholder title, then the LLM renames it in the background (~10s later).
+
+## Components
+
+| Component | Namespace | Purpose |
+|-----------|-----------|---------|
+| `brain-capture` | `brain-capture` | Go HTTP API — accepts text and voice captures |
+| `syncthing` | `syncthing` | Syncs vault between homelab and MacBook |
+| `whisper` | `whisper` | Speech-to-text (CPU, `base` model) |
+| `brain-watcher` CronJob | `brain-capture` | Polls Attachments/, transcribes, titles, moves to drafts/ |
+
+## Vault Structure
+
+```
+/mnt/external/second-brain/vault/
+├── drafts/              # All captured notes land here
+├── Attachments/         # Raw audio files (pending transcription)
+│   └── processed/       # Audio moved here after transcription
+├── journal/             # Manual journal entries
+└── old-2026-11-27/      # Archived notes from before this setup
+```
+
+## Secrets (create once after fresh cluster)
+
+```bash
+make brain-capture-secret          # API key for POST /capture endpoints
+make brain-capture-litellm-key     # Copies LiteLLM master key into brain-capture namespace
+```
+
+## URLs
+
+| Service | URL | Notes |
+|---------|-----|-------|
+| Capture API (LAN) | `https://brain.lab.hiteshp.in` | Internal only |
+| Capture API (internet) | `https://brain.hiteshpattanayak.com` | Via Cloudflare Tunnel — used by iOS Shortcuts |
+| Syncthing UI | `https://syncthing.lab.hiteshp.in` | Internal only |
+
+## iOS Shortcuts
+
+Both shortcuts POST to `https://brain.hiteshpattanayak.com` with header:
+```
+Authorization: Bearer <key from make brain-capture-secret>
+```
+
+**Brain Capture** (text):
+1. Ask for Input (text) → variable `Note`
+2. Get Contents of URL — POST — JSON body `{"text": Note}`
+3. Show Notification — "Captured"
+
+**Voice Note**:
+1. Record Audio (or File → Recorded Audio) → variable `Recording`
+2. Get Contents of URL — POST — Form body `audio = Recording`
+3. Show Notification — "Voice note saved"
+
+## Obsidian Setup
+
+- **Vault location**: MacBook — synced via Syncthing from homelab
+- **Vault path on homelab**: `/mnt/external/second-brain/vault/`
+- **Syncthing sync port**: `192.168.29.203:22000` (LoadBalancer)
+- Turn off **Settings → Appearance → Show inline title** to avoid duplicate headings
+
+## Note Format
+
+Every captured note includes YAML frontmatter:
+
+```markdown
+---
+date: 2026-11-29 12:04
+tags: [capture]          # voice notes also have: [capture, voice]
+---
+
+# LLM-Derived Title
+
+Original text verbatim.
+```
+
+## Kopia Backup
+
+The vault (`/mnt/external/second-brain`) is included in the nightly Kopia backup (2 AM IST) to both Backblaze B2 and the pendrive. No extra configuration needed.
+
+## Gotchas
+
+**brain-capture uses `imagePullPolicy: Always`** — ArgoCD won't restart the pod when a new image is pushed. After any code change, manually restart:
+```bash
+kubectl rollout restart deployment/brain-capture -n brain-capture
+```
+
+**Whisper downloads model on first start** — the `base` model (~140MB) is downloaded on pod startup. Transcription is unavailable for ~1-2 minutes after a pod restart. The CronJob will retry on its next 5-minute tick.
+
+**LiteLLM master key must be in brain-capture namespace** — K8s secrets are namespace-scoped. Run `make brain-capture-litellm-key` after `make litellm-secret` on a fresh cluster.
+
+**Async title rename may cause brief flicker in Obsidian** — when a text note is captured without an explicit title, the file appears briefly with the first-sentence title then gets renamed once the LLM responds. Normal behavior.
