@@ -29,6 +29,11 @@ spec:
                 secretKeyRef:
                   name: litellm-master-key
                   key: master-key
+            - name: STUDY_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: study-keys
+                  key: api-key
           ports:
             - containerPort: 8080
           volumeMounts:

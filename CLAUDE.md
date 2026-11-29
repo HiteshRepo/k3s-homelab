@@ -142,6 +142,7 @@ make cloudflared-secret TUNNEL_TOKEN=<token>  # Cloudflare Tunnel token
 make litellm-secret OPENAI_API_KEY=sk-... ANTHROPIC_API_KEY=sk-ant-...  # LiteLLM API keys (master key auto-generated)
 make brain-capture-secret                     # brain-capture API key (auto-generated)
 make brain-capture-litellm-key                # Copy LiteLLM master key into brain-capture namespace
+make study-secret                             # study API key (auto-generated, protects write endpoints)
 make study-litellm-key                        # Copy LiteLLM master key into study namespace
 ```
 

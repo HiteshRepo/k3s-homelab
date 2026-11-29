@@ -27,18 +27,41 @@ var gm = goldmark.New(
 )
 
 type handler struct {
-	store *store
-	w     *worker
-	tmpl  *template.Template
+	store  *store
+	w      *worker
+	tmpl   *template.Template
+	apiKey string
 }
 
-func newHandler(s *store, w *worker) *handler {
+func newHandler(s *store, w *worker, apiKey string) *handler {
 	funcs := template.FuncMap{
 		"timeAgo": timeAgo,
 		"upper":   strings.ToUpper,
 	}
 	tmpl := template.Must(template.New("").Funcs(funcs).Parse(indexTmpl + topicTmpl))
-	return &handler{store: s, w: w, tmpl: tmpl}
+	return &handler{store: s, w: w, tmpl: tmpl, apiKey: apiKey}
+}
+
+// requireKey returns 401 if STUDY_API_KEY is set and the request does not supply it
+// via Authorization: Bearer <key> or X-Api-Key: <key>.
+func (h *handler) requireKey(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if h.apiKey == "" {
+			next(w, r)
+			return
+		}
+		key := r.Header.Get("X-Api-Key")
+		if key == "" {
+			if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+				key = strings.TrimPrefix(auth, "Bearer ")
+			}
+		}
+		if key != h.apiKey {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (h *handler) register(mux *http.ServeMux) {
@@ -46,12 +69,12 @@ func (h *handler) register(mux *http.ServeMux) {
 		fmt.Fprint(w, "ok")
 	})
 	mux.HandleFunc("GET /{$}", h.handleIndex)
-	mux.HandleFunc("POST /api/topics", h.handleCreateTopic)
-	mux.HandleFunc("POST /topics/new", h.handleTopicForm)
+	mux.HandleFunc("POST /api/topics", h.requireKey(h.handleCreateTopic))
+	mux.HandleFunc("POST /topics/new", h.requireKey(h.handleTopicForm))
 	mux.HandleFunc("GET /topics/{id}", h.handleTopicView)
 	mux.HandleFunc("GET /api/topics/{id}", h.handleTopicGet)
-	mux.HandleFunc("POST /api/topics/{id}/regenerate", h.handleRegenerate)
-	mux.HandleFunc("POST /api/topics/{id}/archive", h.handleArchive)
+	mux.HandleFunc("POST /api/topics/{id}/regenerate", h.requireKey(h.handleRegenerate))
+	mux.HandleFunc("POST /api/topics/{id}/archive", h.requireKey(h.handleArchive))
 }
 
 // handleIndex renders the main topic list page.

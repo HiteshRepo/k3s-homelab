@@ -30,7 +30,7 @@ func main() {
 	defer stop()
 	go w.run(ctx)
 
-	h := newHandler(store, w)
+	h := newHandler(store, w, cfg.APIKey)
 	mux := http.NewServeMux()
 	h.register(mux)
 
@@ -52,6 +52,7 @@ type config struct {
 	DBPath     string
 	LiteLLMURL string
 	LiteLLMKey string
+	APIKey     string
 }
 
 func configFromEnv() config {
@@ -60,9 +61,13 @@ func configFromEnv() config {
 		DBPath:     getenv("DB_PATH", "/data/study.db"),
 		LiteLLMURL: getenv("LITELLM_URL", "http://litellm.litellm.svc.cluster.local:4000"),
 		LiteLLMKey: os.Getenv("LITELLM_API_KEY"),
+		APIKey:     os.Getenv("STUDY_API_KEY"),
 	}
 	if cfg.LiteLLMKey == "" {
 		log.Println("warning: LITELLM_API_KEY not set — doc generation will fail")
+	}
+	if cfg.APIKey == "" {
+		log.Println("warning: STUDY_API_KEY not set — write endpoints are unprotected")
 	}
 	return cfg
 }
