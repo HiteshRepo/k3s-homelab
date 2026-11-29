@@ -60,9 +60,9 @@
 ## 8. Build and Deploy
 
 - [x] 8.1 Write `services/study/Dockerfile` (multi-stage: Go builder with `go mod tidy` + Alpine runtime, `CGO_ENABLED=0`)
-- [ ] 8.2 Build image on homelab node and verify it runs locally — **manual: `cd services/study && docker build -t study .`**
-- [ ] 8.3 Push GitOps manifests to `main` branch; verify ArgoCD syncs and service is healthy — **manual: `make study-litellm-key` then push**
-- [ ] 8.4 Verify `study.lab.hiteshp.in` resolves and the web UI loads — **manual**
+- [x] 8.2 Build image on homelab node and verify it runs locally — built via GitHub Actions (`.github/workflows/study.yml`), pushed to `ghcr.io/hiteshrepo/study:latest`
+- [x] 8.3 Push GitOps manifests to `main` branch; verify ArgoCD syncs and service is healthy — ArgoCD: Synced/Healthy; pod 1/1 Running; `/health` returns `ok`
+- [x] 8.4 Verify `study.lab.hiteshp.in` resolves and the web UI loads — verified via Traefik IP + Host header; web UI HTML confirmed
 - [ ] 8.5 Verify `study.hiteshpattanayak.com` resolves and the web UI loads — **manual: add public hostname in Cloudflare dashboard first**
 - [ ] 8.6 Submit a free-tier topic via iOS Shortcut; verify doc generates and renders correctly — **manual**
 - [ ] 8.7 Submit a paid-tier topic; verify interactive HTML demo renders in the doc page — **manual**
