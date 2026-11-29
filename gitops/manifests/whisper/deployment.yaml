@@ -1,0 +1,47 @@
+# Downloads the base model (~140MB) on first startup — subsequent restarts use
+# the ephemeral cache and are fast. Add a PVC if you want to persist the cache.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whisper
+  namespace: whisper
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: whisper
+  template:
+    metadata:
+      labels:
+        app: whisper
+    spec:
+      containers:
+        - name: whisper
+          image: ghcr.io/fedirz/faster-whisper-server:latest-cpu
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WHISPER__MODEL
+              value: base
+            - name: WHISPER__DEVICE
+              value: cpu
+          ports:
+            - containerPort: 8000
+          resources:
+            requests:
+              memory: 512Mi
+              cpu: 250m
+            limits:
+              memory: 2Gi
+              cpu: 2000m
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: whisper
+  namespace: whisper
+spec:
+  selector:
+    app: whisper
+  ports:
+    - port: 8000
+      name: http

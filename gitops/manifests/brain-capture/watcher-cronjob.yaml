@@ -1,0 +1,67 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: brain-watcher
+  namespace: brain-capture
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: watcher
+              image: alpine:3.20
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  apk add --no-cache curl jq >/dev/null 2>&1
+                  VAULT="${VAULT_PATH:-/vault}"
+                  WHISPER="${WHISPER_URL:-http://whisper.whisper.svc.cluster.local:8000}"
+                  ATTACHMENTS="$VAULT/Attachments"
+                  PROCESSED="$ATTACHMENTS/processed"
+                  DRAFTS="$VAULT/drafts"
+                  mkdir -p "$PROCESSED" "$DRAFTS"
+                  found=0
+                  for f in "$ATTACHMENTS"/*-voice.*; do
+                    [ -f "$f" ] || continue
+                    found=1
+                    base=$(basename "$f")
+                    prefix="${base%%-voice*}"
+                    draft="$DRAFTS/${prefix}-voice.md"
+                    [ -f "$draft" ] && echo "Already transcribed: $base" && continue
+                    echo "Transcribing $base..."
+                    result=$(curl -sf --max-time 120 -X POST "$WHISPER/v1/audio/transcriptions" \
+                      -F "file=@$f" -F "model=base")
+                    if [ $? -ne 0 ]; then
+                      echo "Whisper unavailable or failed for $base — will retry next run"
+                      continue
+                    fi
+                    text=$(echo "$result" | jq -r '.text // empty')
+                    if [ -z "$text" ]; then
+                      echo "Empty transcript for $base"
+                      continue
+                    fi
+                    printf '# Voice note\n\n%s\n' "$text" > "$draft"
+                    mv "$f" "$PROCESSED/$base"
+                    echo "Done: $base"
+                  done
+                  [ "$found" = "0" ] && echo "No voice files to process"
+              env:
+                - name: VAULT_PATH
+                  value: /vault
+                - name: WHISPER_URL
+                  value: http://whisper.whisper.svc.cluster.local:8000
+              volumeMounts:
+                - name: vault
+                  mountPath: /vault
+          volumes:
+            - name: vault
+              hostPath:
+                path: /mnt/external/second-brain/vault
+                type: DirectoryOrCreate
