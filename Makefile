@@ -72,6 +72,16 @@ homarr-secret: ## Create the Homarr database encryption key secret
 	    --namespace homelab \
 	    --from-literal=db-encryption-key=$$(openssl rand -hex 32)
 
+.PHONY: study-litellm-key
+study-litellm-key: ## Copy LiteLLM master key into study namespace (run after litellm-secret)
+	@MASTER_KEY=$$(kubectl get secret litellm-keys -n litellm -o jsonpath='{.data.master-key}' | base64 -d); \
+	kubectl create namespace study --dry-run=client -o yaml | kubectl apply -f -; \
+	kubectl create secret generic litellm-master-key \
+	  --namespace study \
+	  --from-literal=master-key=$$MASTER_KEY \
+	  --dry-run=client -o yaml | kubectl apply -f -; \
+	echo "LiteLLM master key copied to study namespace"
+
 .PHONY: brain-capture-litellm-key
 brain-capture-litellm-key: ## Copy LiteLLM master key into brain-capture namespace (run after litellm-secret)
 	@MASTER_KEY=$$(kubectl get secret litellm-keys -n litellm -o jsonpath='{.data.master-key}' | base64 -d); \

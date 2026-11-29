@@ -1,0 +1,16 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: study
+  namespace: traefik-system
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`study.lab.hiteshp.in`)
+      kind: Rule
+      services:
+        - name: study
+          namespace: study
+          port: 8080
+  tls: {}

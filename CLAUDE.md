@@ -132,6 +132,7 @@ Service URLs (add all to `/etc/hosts` pointing at `192.168.1.200`):
 | Panjika | `https://panjika.lab.hiteshp.in` · `https://panjika.hiteshpattanayak.com` | Odia almanac 2026–2027, no auth |
 | brain-capture | `https://brain.lab.hiteshp.in` · `https://brain.hiteshpattanayak.com` | API key from `make brain-capture-secret` |
 | Syncthing | `https://syncthing.lab.hiteshp.in` | — |
+| Study Queue | `https://study.lab.hiteshp.in` · `https://study.hiteshpattanayak.com` | no auth |
 
 **Secrets that must be created manually** before ArgoCD deploys the respective app (cannot be stored in Git):
 
@@ -141,11 +142,14 @@ make cloudflared-secret TUNNEL_TOKEN=<token>  # Cloudflare Tunnel token
 make litellm-secret OPENAI_API_KEY=sk-... ANTHROPIC_API_KEY=sk-ant-...  # LiteLLM API keys (master key auto-generated)
 make brain-capture-secret                     # brain-capture API key (auto-generated)
 make brain-capture-litellm-key                # Copy LiteLLM master key into brain-capture namespace
+make study-litellm-key                        # Copy LiteLLM master key into study namespace
 ```
 
 Get the cloudflared token from Cloudflare Zero Trust → Networks → Tunnels → Create tunnel → Cloudflared. Set the public hostname service to `http://open-webui.ollama.svc.cluster.local:8080`.
 
 The brain-capture tunnel route (`brain.hiteshpattanayak.com`) points to `http://brain-capture.brain-capture.svc.cluster.local:8080` — used by iOS Shortcuts since `brain.lab.hiteshp.in` uses a self-signed cert.
+
+The study queue tunnel route (`study.hiteshpattanayak.com`) points to `http://study.study.svc.cluster.local:8080` — add this in Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Public Hostnames.
 
 See [SECOND-BRAIN.md](services/brain-capture/SECOND-BRAIN.md) for full documentation of the second brain system.
 

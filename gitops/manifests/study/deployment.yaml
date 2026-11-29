@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: study
+  namespace: study
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: study
+  template:
+    metadata:
+      labels:
+        app: study
+    spec:
+      containers:
+        - name: study
+          image: ghcr.io/hiteshrepo/study:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PORT
+              value: "8080"
+            - name: DB_PATH
+              value: /data/study.db
+            - name: LITELLM_URL
+              value: http://litellm.litellm.svc.cluster.local:4000
+            - name: LITELLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-master-key
+                  key: master-key
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              memory: 32Mi
+              cpu: 10m
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: study-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: study
+  namespace: study
+spec:
+  selector:
+    app: study
+  ports:
+    - port: 8080
+      name: http
