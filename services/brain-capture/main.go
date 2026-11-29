@@ -177,13 +177,11 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now()
 
+	// Use provided title or first sentence immediately — no LLM wait
 	title := req.Title
-	body := req.Text
 	if title == "" {
-		title, body = deriveTitle(req.Text)
+		title = firstSentence(req.Text)
 	}
-
-	filename := now.Format("2006-01-02-1504") + "-" + toSlug(title) + ".md"
 
 	draftsDir := filepath.Join(vaultPath, "drafts")
 	if err := os.MkdirAll(draftsDir, 0755); err != nil {
@@ -191,9 +189,13 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	content := fmt.Sprintf("---\ndate: %s\ntags: [capture]\n---\n\n# %s\n\n%s\n", now.Format("2006-01-02 15:04"), title, body)
+	filename := now.Format("2006-01-02-1504") + "-" + toSlug(title) + ".md"
+	filePath := filepath.Join(draftsDir, filename)
+	noteContent := func(t string) string {
+		return fmt.Sprintf("---\ndate: %s\ntags: [capture]\n---\n\n# %s\n\n%s\n", now.Format("2006-01-02 15:04"), t, req.Text)
+	}
 
-	if err := os.WriteFile(filepath.Join(draftsDir, filename), []byte(content), 0644); err != nil {
+	if err := os.WriteFile(filePath, []byte(noteContent(title)), 0644); err != nil {
 		http.Error(w, "failed to write file", http.StatusInternalServerError)
 		return
 	}
@@ -201,6 +203,20 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]string{"file": filename})
+
+	// Refine title with LLM in background — no blocking
+	if req.Title == "" {
+		go func() {
+			betterTitle, _ := deriveTitle(req.Text)
+			if toSlug(betterTitle) == toSlug(title) {
+				return
+			}
+			newPath := filepath.Join(draftsDir, now.Format("2006-01-02-1504")+"-"+toSlug(betterTitle)+".md")
+			if err := os.WriteFile(newPath, []byte(noteContent(betterTitle)), 0644); err == nil {
+				os.Remove(filePath)
+			}
+		}()
+	}
 }
 
 func handleVoice(w http.ResponseWriter, r *http.Request) {
