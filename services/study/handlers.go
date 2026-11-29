@@ -42,8 +42,8 @@ func newHandler(s *store, w *worker, apiKey string) *handler {
 	return &handler{store: s, w: w, tmpl: tmpl, apiKey: apiKey}
 }
 
-// requireKey returns 401 if STUDY_API_KEY is set and the request does not supply it
-// via Authorization: Bearer <key> or X-Api-Key: <key>.
+// requireKey returns 401 if STUDY_API_KEY is set and the request does not supply it.
+// Accepts the key via X-Api-Key header, Authorization: Bearer <key>, or api_key form field.
 func (h *handler) requireKey(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if h.apiKey == "" {
@@ -55,6 +55,9 @@ func (h *handler) requireKey(next http.HandlerFunc) http.HandlerFunc {
 			if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
 				key = strings.TrimPrefix(auth, "Bearer ")
 			}
+		}
+		if key == "" {
+			key = r.FormValue("api_key")
 		}
 		if key != h.apiKey {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -299,7 +302,8 @@ details>summary{list-style:none;cursor:pointer}.details>summary::-webkit-details
 <body>
 <header>
   <h1>Study Queue</h1>
-  <form class="form" method="POST" action="/topics/new">
+  <form class="form" id="add-form" method="POST" action="/topics/new">
+    <input type="hidden" name="api_key" id="form-api-key">
     <input type="text" name="title" placeholder="Add a topic…" required autocomplete="off">
     <div class="radios">
       <label><input type="radio" name="tier" value="free" checked> Free</label>
@@ -307,6 +311,25 @@ details>summary{list-style:none;cursor:pointer}.details>summary::-webkit-details
     </div>
     <button class="btn btn-primary" type="submit">Add</button>
   </form>
+  <div id="key-row" style="margin-top:.6rem;display:none">
+    <input type="text" id="key-input" placeholder="API key" style="font-size:.8rem;padding:.3rem .5rem;background:#1a1a1a;border:1px solid #333;border-radius:4px;color:#aaa;width:22rem" autocomplete="off">
+    <button onclick="saveKey()" style="margin-left:.4rem;font-size:.8rem;padding:.3rem .6rem;background:#1f1f1f;border:1px solid #333;border-radius:4px;color:#ccc;cursor:pointer">Save</button>
+  </div>
+<script>
+(function(){
+  var k = '';
+  try { k = localStorage.getItem('study_api_key') || ''; } catch(e){}
+  document.getElementById('form-api-key').value = k;
+  if (!k) document.getElementById('key-row').style.display = 'block';
+})();
+function saveKey(){
+  var v = document.getElementById('key-input').value.trim();
+  if (!v) return;
+  try { localStorage.setItem('study_api_key', v); } catch(e){}
+  document.getElementById('form-api-key').value = v;
+  document.getElementById('key-row').style.display = 'none';
+}
+</script>
 </header>
 <main>
   {{if .Ready}}
@@ -434,12 +457,20 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
   <div class="doc">{{.HTML}}</div>
   <div class="actions">
     <form method="POST" action="/api/topics/{{.Topic.ID}}/regenerate">
+      <input type="hidden" name="api_key" class="page-api-key">
       <button class="btn btn-ghost" type="submit">Regenerate with Claude</button>
     </form>
     <form method="POST" action="/api/topics/{{.Topic.ID}}/archive">
+      <input type="hidden" name="api_key" class="page-api-key">
       <button class="btn btn-ghost" type="submit">Archive</button>
     </form>
   </div>
+<script>
+(function(){
+  var k=''; try{k=localStorage.getItem('study_api_key')||'';}catch(e){}
+  document.querySelectorAll('.page-api-key').forEach(function(el){el.value=k;});
+})();
+</script>
 
   {{else if eq .Topic.Status "archived"}}
   <div class="doc">{{.HTML}}</div>
