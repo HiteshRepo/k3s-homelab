@@ -70,13 +70,36 @@ gitops/
     ├── metallb-config/       # IP pool (192.168.1.200–220) + L2Advertisement
     ├── metallb-namespace/    # Namespace with privileged PSS labels required by MetalLB
     ├── monitoring-namespace/ # Namespace for Prometheus/Grafana/Uptime-Kuma
+    ├── adguard/              # AdGuard Home — DNS filtering and ad blocking
+    ├── immich/               # Immich photo library (postgres + ML worker + server)
+    ├── immich-search/        # Immich semantic search prerequisites (vchord extension)
+    ├── kopia/                # Kopia backup CronJobs (pendrive + B2 targets)
     ├── ollama/               # Ollama (GPU) + Open WebUI Deployments, Services, PVCs
     ├── litellm/              # LiteLLM proxy (OpenAI-compatible API aggregating Ollama + cloud providers)
     ├── cloudflared/          # Cloudflare Tunnel Deployment (token secret created via make)
+    ├── panjika/              # Panjika static site — Odia almanac 2026–2027
+    ├── status-api/           # Cluster health API (nvidia-smi, metrics-server, ArgoCD, Kopia)
     ├── syncthing/            # Syncthing file sync (vault/ ↔ MacBook)
     ├── brain-capture/        # Go capture API + brain-watcher CronJob (second brain)
     └── whisper/              # Whisper ASR — speech-to-text for voice notes
 ```
+
+## Ollama / LLM Stack
+
+**Hardware ceiling:** GTX 1650 4GB VRAM. 3B models on GPU (~30 tok/s). 7B models on CPU (~4 tok/s, 4.5GB RAM). Only one GPU model active at a time — Ollama evicts automatically.
+
+| Model | Runs on | Speed | Purpose |
+|-------|---------|-------|---------|
+| `phi4-mini` (3.8B) | GPU ~2.5GB VRAM | ~30 tok/s | Real-time chat, personal docs, Immich Q&A |
+| `deepseek-r1:1.5b` (1.5B) | GPU ~1.2GB VRAM | ~40 tok/s | Offline reasoning — no internet, no cloud |
+| `qwen2.5:7b` (7B) | CPU ~4.5GB RAM | ~4 tok/s | Async agent tasks — slow tokens acceptable |
+
+**LiteLLM routing** (for aider / agent-forge):
+- Simple tasks → `phi4-mini` local (fast, free)
+- Agent orchestration → `qwen2.5:7b` local (offline-capable)
+- Heavy reasoning → `deepseek-r1:1.5b` local or Anthropic cloud via LiteLLM
+
+Internal LiteLLM endpoint: `http://litellm.litellm.svc.cluster.local:4000/v1`
 
 ## Adding a New Application
 
@@ -212,3 +235,23 @@ Airtel is on a different subnet and can't reach AdGuard at `192.168.29.202`. To 
 | Homarr | homarr-labs/homarr | 8.4.3 |
 | Uptime Kuma | helm.irsigler.cloud/uptime-kuma | 2.24.0 |
 | Immich | immich-app/immich-charts | 0.12.0 |
+
+## Future Hardware
+
+### Phase 1 — Mac Mini M6 32GB (₹2,07,900)
+
+**Trigger:** Legion feels limiting after a few weeks of daily use.
+**Timing:** After MacBook situation resolves (company sale confirmed or MacBook Air purchased).
+
+Joins cluster as K3s primary node. Unlocks: `qwen2.5:32b` orchestrator, `deepseek-r1:32b` distill, multimodal model (llava or minicpm-v) for Immich.
+
+Migration steps:
+1. Join Mac Mini as K3s worker node
+2. Drain and migrate workloads from Legion
+3. Pull models on Mac Mini
+4. Update LiteLLM to point at Mac Mini's Ollama
+5. Legion becomes secondary (see Phase 2)
+
+### Phase 2 — Legion repurposing (after Phase 1 stable)
+
+Options: (A) secondary K3s worker, (B) dedicated storage node, (C) always-warm phi4-mini host, (D) decommission.
