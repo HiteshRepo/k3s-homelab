@@ -44,6 +44,9 @@ spec:
                     echo "--- Backing up k3s SQLite database ---"
                     kopia snapshot create /mnt/k3s-db
 
+                    echo "--- Backing up second brain vault ---"
+                    kopia snapshot create /mnt/external/second-brain
+
                     echo "--- Running maintenance ---"
                     kopia maintenance run
                   }
