@@ -22,7 +22,7 @@ spec:
                 - |
                   apk add --no-cache curl jq >/dev/null 2>&1
                   VAULT="${VAULT_PATH:-/vault}"
-                  WHISPER="${WHISPER_URL:-http://whisper.whisper.svc.cluster.local:8000}"
+                  WHISPER="${WHISPER_URL:-http://whisper.whisper.svc.cluster.local:9000}"
                   ATTACHMENTS="$VAULT/Attachments"
                   PROCESSED="$ATTACHMENTS/processed"
                   DRAFTS="$VAULT/drafts"
@@ -33,13 +33,15 @@ spec:
                     found=1
                     base=$(basename "$f")
                     prefix="${base%%-voice*}"
-                    draft="$DRAFTS/${prefix}-voice.md"
-                    [ -f "$draft" ] && echo "Already transcribed: $base" && continue
+                    if ls "$DRAFTS/${prefix}-"*.md >/dev/null 2>&1; then
+                      echo "Already transcribed: $base"
+                      continue
+                    fi
                     echo "Transcribing $base..."
                     result=$(curl -sf --max-time 120 -X POST "$WHISPER/v1/audio/transcriptions" \
                       -F "file=@$f" -F "model=base")
                     if [ $? -ne 0 ]; then
-                      echo "Whisper unavailable or failed for $base — will retry next run"
+                      echo "Whisper unavailable or failed for $base -- will retry next run"
                       continue
                     fi
                     text=$(echo "$result" | jq -r '.text // empty')
@@ -47,7 +49,28 @@ spec:
                       echo "Empty transcript for $base"
                       continue
                     fi
-                    printf '# Voice note\n\n%s\n' "$text" > "$draft"
+                    derived_title=""
+                    derived_body=""
+                    if [ -n "$LITELLM_URL" ] && [ -n "$LITELLM_API_KEY" ]; then
+                      echo "Deriving title via LLM..."
+                      payload=$(jq -n --arg m "$LLM_MODEL" --arg t "$text" \
+                        '{model: $m, messages: [{role: "user", content: ("Give this voice note a short title (max 6 words) and lightly clean up the transcript. Reply ONLY with valid JSON: {\"title\": \"...\", \"body\": \"...\"}.\n\nNote: " + $t)}]}')
+                      llm_raw=$(curl -sf --max-time 60 -X POST "$LITELLM_URL/v1/chat/completions" \
+                        -H "Authorization: Bearer $LITELLM_API_KEY" \
+                        -H "Content-Type: application/json" \
+                        -d "$payload" 2>/dev/null)
+                      if [ -n "$llm_raw" ]; then
+                        msg=$(echo "$llm_raw" | jq -r '.choices[0].message.content // empty' 2>/dev/null)
+                        clean=$(echo "$msg" | sed 's/```[a-z]*//g; s/```//g')
+                        derived_title=$(echo "$clean" | jq -r '.title // empty' 2>/dev/null)
+                        derived_body=$(echo "$clean" | jq -r '.body // empty' 2>/dev/null)
+                      fi
+                    fi
+                    [ -z "$derived_title" ] && derived_title=$(echo "$text" | cut -d'.' -f1 | cut -c1-60)
+                    [ -z "$derived_body" ] && derived_body="$text"
+                    slug=$(echo "$derived_title" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/-\+$//')
+                    draft="$DRAFTS/${prefix}-${slug}.md"
+                    printf '# %s\n\n%s\n' "$derived_title" "$derived_body" > "$draft"
                     mv "$f" "$PROCESSED/$base"
                     echo "Done: $base"
                   done
@@ -57,6 +80,15 @@ spec:
                   value: /vault
                 - name: WHISPER_URL
                   value: http://whisper.whisper.svc.cluster.local:9000
+                - name: LITELLM_URL
+                  value: http://litellm.litellm.svc.cluster.local:4000
+                - name: LITELLM_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: litellm-master-key
+                      key: master-key
+                - name: LLM_MODEL
+                  value: ollama/llama3.2:3b
               volumeMounts:
                 - name: vault
                   mountPath: /vault

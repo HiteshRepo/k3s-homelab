@@ -27,6 +27,15 @@ spec:
                 secretKeyRef:
                   name: brain-capture-keys
                   key: api-key
+            - name: LITELLM_URL
+              value: http://litellm.litellm.svc.cluster.local:4000
+            - name: LITELLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-master-key
+                  key: master-key
+            - name: LLM_MODEL
+              value: ollama/llama3.2:3b
           ports:
             - containerPort: 8080
           volumeMounts:
