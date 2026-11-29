@@ -34,11 +34,15 @@ spec:
                 secretKeyRef:
                   name: study-keys
                   key: api-key
+            - name: VAULT_PATH
+              value: /vault
           ports:
             - containerPort: 8080
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: vault
+              mountPath: /vault
           resources:
             requests:
               memory: 32Mi
@@ -49,6 +53,10 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: study-data
+        - name: vault
+          hostPath:
+            path: /mnt/external/second-brain/vault
+            type: DirectoryOrCreate
 ---
 apiVersion: v1
 kind: Service

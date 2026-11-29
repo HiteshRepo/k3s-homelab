@@ -7,6 +7,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -42,16 +46,25 @@ type worker struct {
 	store      *store
 	litellmURL string
 	litellmKey string
+	vaultPath  string
 	http       *http.Client
 }
 
-func newWorker(store *store, url, key string) *worker {
+func newWorker(store *store, url, key, vaultPath string) *worker {
 	return &worker{
 		store:      store,
 		litellmURL: url,
 		litellmKey: key,
+		vaultPath:  vaultPath,
 		http:       &http.Client{Timeout: 5 * time.Minute},
 	}
+}
+
+var reSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+func toSlug(title string) string {
+	s := reSlug.ReplaceAllString(strings.ToLower(title), "-")
+	return strings.Trim(s, "-")
 }
 
 func (w *worker) run(ctx context.Context) {
@@ -88,7 +101,30 @@ func (w *worker) processNext(ctx context.Context) error {
 	if err := w.store.createDoc(t.ID, content, model); err != nil {
 		return fmt.Errorf("save doc %s: %w", t.ID, err)
 	}
-	return w.store.updateStatus(t.ID, StatusReady)
+	if err := w.store.updateStatus(t.ID, StatusReady); err != nil {
+		return err
+	}
+	w.writeVault(t.Title, content)
+	return nil
+}
+
+// writeVault saves the generated doc to vault/study/topics/<slug>.md.
+// Errors are logged but do not affect the topic's ready status.
+func (w *worker) writeVault(title, content string) {
+	if w.vaultPath == "" {
+		return
+	}
+	dir := filepath.Join(w.vaultPath, "study", "topics")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		log.Printf("vault mkdir: %v", err)
+		return
+	}
+	dest := filepath.Join(dir, toSlug(title)+".md")
+	if err := os.WriteFile(dest, []byte(content), 0644); err != nil {
+		log.Printf("vault write %s: %v", dest, err)
+		return
+	}
+	log.Printf("vault: wrote %s", dest)
 }
 
 func (w *worker) generate(ctx context.Context, t Topic) (content, model string, err error) {

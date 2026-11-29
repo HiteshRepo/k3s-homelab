@@ -25,7 +25,7 @@ func main() {
 		log.Fatalf("migrate: %v", err)
 	}
 
-	w := newWorker(store, cfg.LiteLLMURL, cfg.LiteLLMKey)
+	w := newWorker(store, cfg.LiteLLMURL, cfg.LiteLLMKey, cfg.VaultPath)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go w.run(ctx)
@@ -53,6 +53,7 @@ type config struct {
 	LiteLLMURL string
 	LiteLLMKey string
 	APIKey     string
+	VaultPath  string
 }
 
 func configFromEnv() config {
@@ -62,6 +63,7 @@ func configFromEnv() config {
 		LiteLLMURL: getenv("LITELLM_URL", "http://litellm.litellm.svc.cluster.local:4000"),
 		LiteLLMKey: os.Getenv("LITELLM_API_KEY"),
 		APIKey:     os.Getenv("STUDY_API_KEY"),
+		VaultPath:  os.Getenv("VAULT_PATH"),
 	}
 	if cfg.LiteLLMKey == "" {
 		log.Println("warning: LITELLM_API_KEY not set — doc generation will fail")

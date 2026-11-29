@@ -1,0 +1,80 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: study-watcher
+  namespace: study
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: watcher
+              image: alpine:3.20
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  apk add --no-cache curl jq >/dev/null 2>&1
+                  DRAFTS="${VAULT_PATH:-/vault}/drafts"
+                  mkdir -p "$DRAFTS"
+                  found=0
+                  for f in "$DRAFTS"/*.md; do
+                    [ -f "$f" ] || continue
+                    # Check first non-empty line for study: prefix
+                    first=$(grep -m1 '[^[:space:]]' "$f" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+                    case "$first" in
+                      study:*|"# study:"*)
+                        : ;;
+                      *)
+                        continue ;;
+                    esac
+                    found=1
+                    # Extract topic title: strip leading "study:" or "# study:"
+                    title=$(grep -m1 '[^[:space:]]' "$f" | sed 's/^#\s*//;s/^[Ss]tudy:\s*//' | sed 's/[[:space:]]*$//')
+                    if [ -z "$title" ]; then
+                      echo "Empty title in $f -- skipping"
+                      continue
+                    fi
+                    # Determine tier: filename ending in .paid.md → paid, else free
+                    tier="free"
+                    case "$f" in *.paid.md) tier="paid" ;; esac
+                    echo "Queueing study topic: '$title' (tier: $tier)"
+                    payload=$(jq -n --arg t "$title" --arg r "$tier" \
+                      '{title: $t, tier: $r}')
+                    resp=$(curl -sf --max-time 10 \
+                      -X POST "${STUDY_URL}/api/topics" \
+                      -H "Content-Type: application/json" \
+                      -H "X-Api-Key: ${STUDY_API_KEY}" \
+                      -d "$payload" 2>&1)
+                    if [ $? -ne 0 ]; then
+                      echo "study API unavailable for '$title' -- will retry next run: $resp"
+                      continue
+                    fi
+                    echo "Queued: $title -- $(echo "$resp" | jq -r '.id // "ok"')"
+                    rm "$f"
+                  done
+                  [ "$found" = "0" ] && echo "No study: drafts found"
+              env:
+                - name: VAULT_PATH
+                  value: /vault
+                - name: STUDY_URL
+                  value: http://study.study.svc.cluster.local:8080
+                - name: STUDY_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: study-keys
+                      key: api-key
+              volumeMounts:
+                - name: vault
+                  mountPath: /vault
+          volumes:
+            - name: vault
+              hostPath:
+                path: /mnt/external/second-brain/vault
+                type: DirectoryOrCreate
