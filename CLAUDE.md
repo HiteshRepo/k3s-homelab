@@ -124,7 +124,7 @@ Get the cloudflared token from Cloudflare Zero Trust → Networks → Tunnels �
 
 The brain-capture tunnel route (`brain.hiteshpattanayak.com`) points to `http://brain-capture.brain-capture.svc.cluster.local:8080` — used by iOS Shortcuts since `brain.lab.hiteshp.in` uses a self-signed cert.
 
-See [SECOND-BRAIN.md](SECOND-BRAIN.md) for full documentation of the second brain system.
+See [SECOND-BRAIN.md](services/brain-capture/SECOND-BRAIN.md) for full documentation of the second brain system.
 
 ## Gotchas
 

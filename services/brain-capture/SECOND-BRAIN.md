@@ -28,15 +28,15 @@ Homelab      ─── brain-watcher CronJob (every 5 min) ───────
 | `whisper` | `whisper` | Speech-to-text (CPU, `base` model) |
 | `brain-watcher` CronJob | `brain-capture` | Polls Attachments/, transcribes, titles, moves to drafts/ |
 
-## Vault Structure
+## Physical Vault Layout (on homelab)
 
 ```
 /mnt/external/second-brain/vault/
-├── drafts/              # All captured notes land here
+├── drafts/              # All captures land here — the inbox
 ├── Attachments/         # Raw audio files (pending transcription)
 │   └── processed/       # Audio moved here after transcription
-├── journal/             # Manual journal entries
-└── old-2026-11-27/      # Archived notes from before this setup
+├── journal/             # Dated personal reflections
+└── ...                  # Other folders emerge from usage (see Vault Structure above)
 ```
 
 ## Secrets (create once after fresh cluster)
@@ -96,6 +96,31 @@ Original text verbatim.
 ## Kopia Backup
 
 The vault (`/mnt/external/second-brain`) is included in the nightly Kopia backup (2 AM IST) to both Backblaze B2 and the pendrive. No extra configuration needed.
+
+## Vault Structure (Recommended)
+
+Folders double as LLM context windows — keep each one focused enough to fit in a single prompt. Let the structure emerge from real usage rather than designing it upfront.
+
+```
+vault/
+├── drafts/              # inbox — all captures land here first
+├── journal/             # dated personal reflections
+├── startup-ideas/       # brainstorming, market research
+├── people/              # one note per person — relationship context
+├── learnings/           # lessons, things figured out
+└── projects/            # ongoing things you're building
+```
+
+You can then upload a folder's contents to Open WebUI (`chat.lab.hiteshp.in`) and chat against it — no extra infrastructure needed.
+
+### Auto-categorization (future improvement)
+
+`brain-watcher` already calls LiteLLM for title derivation. A second LLM call could suggest which folder a note belongs in — either:
+
+- **Auto-move**: watcher moves the file to the right folder automatically (fast, but miscategorizations are invisible)
+- **Suggest only** (recommended): watcher adds a `folder: startup-ideas` field to the YAML frontmatter, file stays in drafts, you drag-drop during weekly review
+
+Worth building after a few weeks of real usage, once you know what categories actually emerge.
 
 ## Gotchas
 
