@@ -13,6 +13,15 @@ GitOps homelab on K3s. Runs on a single Ubuntu laptop on your home network.
 | Traefik | https://traefik.lab.hiteshp.in | Ingress controller |
 | Open WebUI | https://chat.lab.hiteshp.in | LLM chat UI (backed by Ollama + LiteLLM) |
 | LiteLLM | https://litellm.lab.hiteshp.in | OpenAI-compatible proxy (Ollama + cloud APIs) |
+| Immich | https://immich.lab.hiteshp.in | Photo library with ML search |
+| brain-capture | https://brain.lab.hiteshp.in | Second brain — capture API + watcher CronJob |
+| Panjika | https://panjika.lab.hiteshp.in | Odia almanac 2026–2027 |
+| status-api | https://status-api.lab.hiteshp.in | Cluster health feed for iOS widget |
+| Syncthing | https://syncthing.lab.hiteshp.in | File sync (vault/ ↔ MacBook) |
+| Kopia | — | Backup (pendrive + B2 targets, no UI) |
+| AdGuard | — | DNS filtering (JIO network, no ingress) |
+| Whisper | — | Speech-to-text ASR (internal only) |
+| Cloudflared | — | Cloudflare Tunnel for external access |
 
 ## Network
 
@@ -70,9 +79,24 @@ Add these lines to `/etc/hosts` on any machine you want access from
 192.168.1.200   traefik.lab.hiteshp.in
 192.168.1.200   chat.lab.hiteshp.in
 192.168.1.200   litellm.lab.hiteshp.in
+192.168.1.200   immich.lab.hiteshp.in
+192.168.1.200   brain.lab.hiteshp.in
+192.168.1.200   panjika.lab.hiteshp.in
+192.168.1.200   status-api.lab.hiteshp.in
+192.168.1.200   syncthing.lab.hiteshp.in
 ```
 
-### Step 6 — (Optional) LiteLLM cloud API keys
+### Step 6 — (Optional) Create app secrets
+
+Several apps require secrets that cannot be stored in Git. Create them before ArgoCD deploys the respective app:
+
+```bash
+make homarr-secret                            # Homarr DB encryption key (auto-generated)
+make brain-capture-secret                     # brain-capture API key (auto-generated)
+make brain-capture-litellm-key                # Copy LiteLLM master key into brain-capture namespace
+```
+
+### Step 8 — (Optional) LiteLLM cloud API keys
 
 To enable OpenAI and/or Anthropic models in Open WebUI, create the secret **before** ArgoCD deploys LiteLLM:
 
@@ -90,7 +114,7 @@ Open WebUI → Admin Panel → Settings → Connections → add OpenAI entry:
 - **URL**: `http://litellm.litellm.svc.cluster.local:4000/v1`
 - **Key**: master key from above
 
-### Step 7 — (Optional) Cloudflare Tunnel for external access
+### Step 9 — (Optional) Cloudflare Tunnel for external access
 
 To expose Open WebUI outside your LAN via Cloudflare Tunnel:
 
@@ -107,13 +131,10 @@ To expose Open WebUI outside your LAN via Cloudflare Tunnel:
 
 ## TODO
 
-External access options (not yet implemented):
-
-- [ ] **Cloudflare Tunnel** — transfer DNS from Netlify to Cloudflare (keep domain at Netlify, point nameservers to Cloudflare — free, ~24h propagation), then `make cloudflared-secret TUNNEL_TOKEN=<token>` and configure the public hostname in Zero Trust dashboard
 - [ ] **Tailscale** — no domain needed, free for personal use, install on the GPU laptop and any client device; reach all services over the Tailscale network without exposing anything publicly
-- [ ] **Homarr setup** — add tiles for all services (ArgoCD, Grafana, Open WebUI, Uptime Kuma, Traefik) so it becomes a useful homepage; configure via `https://homarr.lab.hiteshp.in`
-- [ ] **Kimi (Moonshot AI) integration** — OpenAI-compatible API, strong long-context and reasoning, free tier available; add to LiteLLM config and benchmark against existing models; check current rate limits at platform.moonshot.cn
-- [ ] **Model upgrades + benchmarking** — evaluate and benchmark current models (llama3.2:3b, qwen2.5:3b, phi3.5) against better alternatives suited for GTX 1650 4GB VRAM: `qwen2.5-coder:3b` (coding-focused drop-in), `phi4-mini` (newer phi), `deepseek-r1:1.5b` (reasoning); also test 7B models (qwen2.5-coder:7b, mistral:7b) with CPU offloading; add winners to LiteLLM config and aider aliases
+- [ ] **Homarr setup** — add tiles for all services so it becomes a useful homepage; configure via `https://homarr.lab.hiteshp.in`
+- [ ] **Kimi (Moonshot AI) integration** — OpenAI-compatible API, strong long-context and reasoning, free tier available; add to LiteLLM config; check current rate limits at platform.moonshot.cn
+- [ ] **Self-signed SSL → cert-manager CA** — switch IngressRoutes from `tls: {}` to cert-manager issued certs with a CA ClusterIssuer so tools like Python/aider trust the cert without port-forwarding
 
 ## Adding a New App
 
@@ -131,3 +152,5 @@ See `CLAUDE.md` for the full pattern including sync waves and IngressRoute conve
 | Grafana | admin | admin |
 | Open WebUI | — | first user registered becomes admin |
 | LiteLLM | — | master key printed by `make litellm-secret` |
+| Immich | — | first user registered becomes admin |
+| brain-capture | — | API key from `make brain-capture-secret` |
