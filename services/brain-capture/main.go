@@ -195,7 +195,7 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	content := fmt.Sprintf("# %s\n\n%s\n", title, body)
+	content := fmt.Sprintf("---\ndate: %s\ntags: [capture]\n---\n\n# %s\n\n%s\n", now.Format("2006-01-02 15:04"), title, body)
 
 	if err := os.WriteFile(filepath.Join(draftsDir, filename), []byte(content), 0644); err != nil {
 		http.Error(w, "failed to write file", http.StatusInternalServerError)

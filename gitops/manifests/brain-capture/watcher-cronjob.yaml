@@ -70,7 +70,8 @@ spec:
                     [ -z "$derived_body" ] && derived_body="$text"
                     slug=$(echo "$derived_title" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/-\+$//')
                     draft="$DRAFTS/${prefix}-${slug}.md"
-                    printf '# %s\n\n%s\n' "$derived_title" "$derived_body" > "$draft"
+                    timestamp=$(date '+%Y-%m-%d %H:%M')
+                    printf -- '---\ndate: %s\ntags: [capture, voice]\n---\n\n# %s\n\n%s\n' "$timestamp" "$derived_title" "$derived_body" > "$draft"
                     mv "$f" "$PROCESSED/$base"
                     echo "Done: $base"
                   done
