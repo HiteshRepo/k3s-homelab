@@ -133,6 +133,7 @@ Service URLs (add all to `/etc/hosts` pointing at `192.168.1.200`):
 | brain-capture | `https://brain.lab.hiteshp.in` · `https://brain.hiteshpattanayak.com` | API key from `make brain-capture-secret` |
 | Syncthing | `https://syncthing.lab.hiteshp.in` | — |
 | Study Queue | `https://study.lab.hiteshp.in` · `https://study.hiteshpattanayak.com` | no auth |
+| North Star | `https://north-star.lab.hiteshp.in` | LAN only, no tunnel (health data); read-only view of `<vault>/north-star-plan/` |
 
 **Secrets that must be created manually** before ArgoCD deploys the respective app (cannot be stored in Git):
 

@@ -1,0 +1,16 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: north-star
+  namespace: traefik-system
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`north-star.lab.hiteshp.in`)
+      kind: Rule
+      services:
+        - name: north-star
+          namespace: north-star
+          port: 8080
+  tls: {}

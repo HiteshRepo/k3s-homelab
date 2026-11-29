@@ -1,0 +1,167 @@
+package main
+
+import (
+	"testing"
+	"time"
+)
+
+const samplePlan = `# ChronicLog
+
+## Metadata
+- **Pillar:** company
+- **Goal:** ₹100cr revenue, solo
+- **Deadline:** Dec 2035 (placeholder)
+
+## Strategy
+- [ ] not a step, outside the plan
+
+## Plan
+
+> - [ ] not a step, inside a quote
+
+### c1 · Main bet chosen (reached 2026-11-29)
+- [x] Pick the main bet — 2026-11-29 · tracker
+
+### c2 · Live on chroniclog.com (by 13 Dec 2026)
+- [x] Point the domain — 2026-11-30 · voice note
+- [ ] Log sugar daily
+- [ ] Fix top annoyance (Sat)
+- [ ] Fix next two
+
+### c6 · Gate: 2× salary a month (by 2029, placeholder)
+
+### Inbox
+- [ ] Mobile login is clunky
+
+## Notes
+- [ ] outside again
+`
+
+func mustParse(t *testing.T, md string) Plan {
+	t.Helper()
+	p, err := ParsePlan(md, "chroniclog.md")
+	if err != nil {
+		t.Fatalf("ParsePlan: %v", err)
+	}
+	return p
+}
+
+func TestParsePlanMetadata(t *testing.T) {
+	p := mustParse(t, samplePlan)
+	if p.Pillar != "company" || p.Goal != "₹100cr revenue, solo" {
+		t.Fatalf("metadata = %q %q", p.Pillar, p.Goal)
+	}
+	if p.Deadline == nil || p.Deadline.Label != "Dec 2035" || !p.Deadline.Placeholder || p.Deadline.Date != "2035-12-31" {
+		t.Fatalf("deadline = %+v", p.Deadline)
+	}
+}
+
+func TestParsePlanMilestonesAndSteps(t *testing.T) {
+	p := mustParse(t, samplePlan)
+	if len(p.Milestones) != 3 {
+		t.Fatalf("milestones = %d, want 3", len(p.Milestones))
+	}
+	c1, c2, c6 := p.Milestones[0], p.Milestones[1], p.Milestones[2]
+	if c1.Reached != "2026-11-29" || c1.Title != "Main bet chosen" || c1.Due != nil {
+		t.Errorf("c1 = %+v", c1)
+	}
+	if c2.Due == nil || c2.Due.Date != "2026-12-13" || c2.Due.Placeholder {
+		t.Errorf("c2 due = %+v", c2.Due)
+	}
+	if len(c2.Steps) != 4 || !c2.Steps[0].Done || c2.Steps[0].Date != "2026-11-30" || c2.Steps[0].Source != "voice note" {
+		t.Errorf("c2 steps = %+v", c2.Steps)
+	}
+	if c2.Steps[1].ID != "plan-c2-log-sugar-daily" {
+		t.Errorf("step id = %q", c2.Steps[1].ID)
+	}
+	if !c6.Gate || c6.Title != "Gate: 2× salary a month" || c6.Due.Date != "2029-12-31" {
+		t.Errorf("c6 = %+v due %+v", c6, c6.Due)
+	}
+	if len(p.Inbox) != 1 || p.Inbox[0].ID != "inbox-mobile-login-is-clunky" {
+		t.Errorf("inbox = %+v", p.Inbox)
+	}
+}
+
+func TestParsePlanRequiresPillar(t *testing.T) {
+	if _, err := ParsePlan("## Plan\n### c1 · x\n", "x.md"); err == nil {
+		t.Fatal("want error for missing pillar")
+	}
+}
+
+func TestSlugMatchesPlanJS(t *testing.T) {
+	cases := map[string]string{
+		"Point chroniclog.com at Vercel!":                              "point-chroniclog-com-at-vercel",
+		"Keep a list of what annoys you while using it; fix the top 3": "keep-a-list-of-what-annoys-you-while-using-it-fi",
+		"Ship the paid tier at ₹149/month to your weekly users (Sat)":  "ship-the-paid-tier-at-149-month-to-your-weekly-u",
+	}
+	for in, want := range cases {
+		if got := slug(in); got != want {
+			t.Errorf("slug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestStatusCurrentAndReplan(t *testing.T) {
+	now := time.Date(2026, 11, 29, 21, 0, 0, 0, time.Local)
+	p := WithStatus(mustParse(t, samplePlan), now)
+	if p.Current != "c2" {
+		t.Fatalf("current = %q", p.Current)
+	}
+	if p.Progress.Reached != 1 || p.Progress.Total != 3 {
+		t.Errorf("progress = %+v", p.Progress)
+	}
+	states := []string{p.Milestones[0].State, p.Milestones[1].State, p.Milestones[2].State}
+	if states[0] != "reached" || states[1] != "current" || states[2] != "upcoming" {
+		t.Errorf("states = %v", states)
+	}
+	if p.Milestones[1].Due.DaysLeft != 14 {
+		t.Errorf("days left = %d", p.Milestones[1].Due.DaysLeft)
+	}
+	if p.Replan.Level != "ok" || p.Replan.Done != 1 || p.Replan.Total != 4 {
+		t.Errorf("replan = %+v", p.Replan)
+	}
+}
+
+func TestReplanLevels(t *testing.T) {
+	steps := func(done, open int) []Step {
+		var s []Step
+		for i := 0; i < done; i++ {
+			s = append(s, Step{Done: true})
+		}
+		for i := 0; i < open; i++ {
+			s = append(s, Step{})
+		}
+		return s
+	}
+	cases := []struct {
+		done, open int
+		want       string
+	}{{1, 3, "ok"}, {3, 1, "low"}, {2, 1, "ok"}, {4, 0, "empty"}, {0, 0, "empty"}}
+	for _, c := range cases {
+		if got := replanFor(steps(c.done, c.open)).Level; got != c.want {
+			t.Errorf("done=%d open=%d: level %q, want %q", c.done, c.open, got, c.want)
+		}
+	}
+}
+
+func TestParseDue(t *testing.T) {
+	cases := []struct {
+		in, label, date string
+		ph              bool
+	}{
+		{"13 Dec 2026", "13 Dec 2026", "2026-12-13", false},
+		{"6 Dec 2026", "6 Dec 2026", "2026-12-06", false},
+		{"Feb 2027, placeholder", "Feb 2027", "2027-02-28", true},
+		{"2029, placeholder", "2029", "2029-12-31", true},
+		{"2026-12-13", "2026-12-13", "2026-12-13", false},
+	}
+	for _, c := range cases {
+		d := parseDue(c.in)
+		if d == nil || d.Label != c.label || d.Date != c.date || d.Placeholder != c.ph {
+			t.Errorf("parseDue(%q) = %+v", c.in, d)
+		}
+	}
+	if parseDue("someday") != nil {
+		t.Error("want nil for unparseable date")
+	}
+}

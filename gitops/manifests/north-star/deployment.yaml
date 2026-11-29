@@ -1,0 +1,70 @@
+# North Star page: reads plan files from the second-brain vault (read-only).
+# Plans land in <vault>/north-star-plan/ via /north-star-sync on the Mac + Syncthing.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: north-star
+  namespace: north-star
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: north-star
+  template:
+    metadata:
+      labels:
+        app: north-star
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: north-star
+          image: ghcr.io/hiteshrepo/north-star:latest
+          imagePullPolicy: Always
+          env:
+            - name: VAULT_PATH
+              value: /vault
+            - name: PLAN_DIR
+              value: north-star-plan
+            - name: PORT
+              value: "8080"
+            - name: TZ
+              value: Asia/Kolkata
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: vault
+              mountPath: /vault
+              readOnly: true
+          resources:
+            requests:
+              memory: 16Mi
+              cpu: 5m
+            limits:
+              memory: 64Mi
+      volumes:
+        - name: vault
+          hostPath:
+            path: /mnt/external/second-brain/vault
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: north-star
+  namespace: north-star
+spec:
+  selector:
+    app: north-star
+  ports:
+    - port: 8080
+      name: http

@@ -1,0 +1,157 @@
+// North Star page: one tab per pillar, rendered from GET /api/plans.
+// All plan text is set with textContent (plans are files people edit; never treat them as markup).
+(function () {
+  "use strict";
+  const NEXT_COUNT = 5;
+  const REFRESH_MS = 5 * 60 * 1000;
+  const NAMES = { company: "Company", career: "Career", health: "Health", family: "Family" };
+  const $ = (id) => document.getElementById(id);
+  const view = $("view"), tabs = $("tabs"), status = $("status");
+  let plans = [];
+  let active = (location.hash || "").slice(1);
+
+  function el(tag, cls, ...kids) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    kids.flat().forEach((k) => k != null && k !== false && e.append(k instanceof Node ? k : String(k)));
+    return e;
+  }
+  const fmtDate = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  const nameOf = (pillar) => NAMES[pillar] || pillar.charAt(0).toUpperCase() + pillar.slice(1);
+
+  function timeLeft(days) {
+    if (days < 0) return `${-days} day${days === -1 ? "" : "s"} overdue`;
+    if (days === 0) return "due today";
+    if (days > 730) return `${Math.round(days / 365)} yrs left`;
+    if (days > 60) return `${Math.round(days / 30)} months left`;
+    return `${days} day${days === 1 ? "" : "s"} left`;
+  }
+  function bar(share) {
+    const i = el("i");
+    i.style.width = Math.round(Math.max(0, Math.min(1, share)) * 100) + "%";
+    return el("div", "bar", i);
+  }
+  function duePill(due) {
+    if (!due) return null;
+    const tone = due.daysLeft < 0 ? "bad" : due.daysLeft <= 7 ? "warn" : "acc";
+    return el("span", "pill " + tone, `by ${due.label} · ${timeLeft(due.daysLeft)}${due.placeholder ? " · placeholder" : ""}`);
+  }
+
+  // ---------- 1. goal ----------
+  function goalCard(p) {
+    const share = p.progress.total ? p.progress.reached / p.progress.total : 0;
+    return el("section", "card goal",
+      el("div", "lbl", "Goal"),
+      el("div", "spread", el("h2", null, p.goal || nameOf(p.pillar)), p.deadline ? duePill(p.deadline) : el("span", "pill mute", "no deadline")),
+      bar(share),
+      el("p", "small muted", `${p.progress.reached} of ${p.progress.total} milestones reached`));
+  }
+
+  // ---------- 2. milestones ----------
+  function milestoneDate(m) {
+    if (m.reached) return el("span", "date", "✓ " + fmtDate(m.reached));
+    if (!m.due) return el("span", "date", "");
+    const d = el("span", "date", (m.due.placeholder ? "≈ " : "") + m.due.label);
+    if (m.state === "current") d.append(" · " + timeLeft(m.due.daysLeft));
+    return d;
+  }
+  function milestonesCard(p) {
+    const marks = { reached: "✓", current: "●", upcoming: "○" };
+    const anyPlaceholder = p.milestones.some((m) => m.due && m.due.placeholder);
+    return el("section", "card",
+      el("div", "lbl", "Milestones"),
+      el("ol", "ms", p.milestones.map((m) => el("li", m.state + (m.gate ? " gate" : ""),
+        el("span", "mark", m.gate && m.state !== "reached" ? "⚑" : marks[m.state]),
+        el("span", "t", m.title),
+        milestoneDate(m)))),
+      anyPlaceholder ? el("p", "small muted", "≈ placeholder date, not settled yet") : null);
+  }
+
+  // ---------- 3. now ----------
+  function stepItem(s, isNext) {
+    return el("li", isNext ? "next" : "",
+      el("span", "dot", isNext ? "→" : "○"),
+      el("span", "t", s.title),
+      isNext ? el("span", "pill acc", "next") : null);
+  }
+  function doneList(done) {
+    if (!done.length) return null;
+    return el("details", "done",
+      el("summary", null, `Done (${done.length})`),
+      el("ol", "steps", done.map((s) => el("li", null,
+        el("span", "dot", "✓"), el("span", "t", s.title),
+        el("span", "ev", [s.date ? fmtDate(s.date) : "", s.source || ""].filter(Boolean).join(" · "))))));
+  }
+  function replanCue(r) {
+    if (r.level === "ok") return null;
+    const nothing = r.total === 0;
+    const title = r.level === "low"
+      ? `${Math.round(r.share * 100)}% of steps done: time to plan the next set`
+      : nothing ? "Nothing planned for this milestone yet" : "All steps done: plan the next set";
+    return el("div", "cue " + r.level,
+      el("strong", null, title),
+      nothing ? null : bar(r.share),
+      el("span", "small", nothing
+        ? "Ask Claude to plan the next steps."
+        : "Ask Claude to replan. You approve the proposed steps in chat."));
+  }
+  function nowCard(p) {
+    const m = p.milestones.find((x) => x.id === p.current);
+    if (!m) return el("section", "card", el("div", "lbl", "Where we are now"), el("p", "empty", "Every milestone is reached."));
+    const open = m.steps.filter((s) => !s.done), done = m.steps.filter((s) => s.done);
+    const shown = open.slice(0, NEXT_COUNT);
+    return el("section", "card",
+      el("div", "spread", el("div", "lbl", "Where we are now"), el("span", "small muted", `${done.length} of ${m.steps.length} steps done`)),
+      el("div", "spread", el("h3", null, m.title), duePill(m.due)),
+      shown.length ? el("ol", "steps", shown.map((s, i) => stepItem(s, i === 0))) : null,
+      open.length > shown.length ? el("p", "small muted", `+${open.length - shown.length} more planned`) : null,
+      doneList(done),
+      replanCue(p.replan));
+  }
+
+  // ---------- shell ----------
+  function renderTabs() {
+    tabs.replaceChildren(...plans.map((p) => {
+      const b = el("button", null, nameOf(p.pillar));
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(p.pillar === active));
+      b.addEventListener("click", () => select(p.pillar));
+      return b;
+    }));
+  }
+  function render() {
+    const p = plans.find((x) => x.pillar === active);
+    renderTabs();
+    if (!p) { view.replaceChildren(el("p", "empty", "No plans found yet. Run /north-star-sync on your Mac to copy them into the vault.")); return; }
+    view.replaceChildren(goalCard(p), milestonesCard(p), nowCard(p));
+  }
+  function select(pillar) {
+    active = pillar;
+    try { history.replaceState(null, "", "#" + pillar); } catch (_) { /* hash is optional */ }
+    render();
+  }
+
+  async function load() {
+    try {
+      const res = await fetch("api/plans", { cache: "no-store" });
+      const body = await res.json();
+      if (!res.ok || !body.success) throw new Error(body.error || "HTTP " + res.status);
+      plans = body.data || [];
+      if (!plans.some((p) => p.pillar === active)) active = plans.length ? plans[0].pillar : "";
+      render();
+      const skipped = (body.skipped || []).length ? ` · couldn't read ${body.skipped.join(", ")}` : "";
+      status.textContent = "Updated " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) + skipped;
+      status.classList.toggle("err", !!skipped);
+    } catch (e) {
+      status.textContent = "Couldn't load your plans. Check that the north-star service can read the vault.";
+      status.classList.add("err");
+      if (!plans.length) view.replaceChildren(el("p", "empty", "Your plans aren't available right now."));
+    }
+  }
+
+  $("refresh").addEventListener("click", load);
+  window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h && h !== active) select(h); });
+  setInterval(load, REFRESH_MS);
+  load();
+})();
