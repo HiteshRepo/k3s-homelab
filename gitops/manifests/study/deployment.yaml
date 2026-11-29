@@ -16,7 +16,7 @@ spec:
       containers:
         - name: study
           image: ghcr.io/hiteshrepo/study:latest
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           env:
             - name: PORT
               value: "8080"
