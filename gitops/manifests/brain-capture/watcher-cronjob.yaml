@@ -28,12 +28,27 @@ spec:
                   DRAFTS="$VAULT/drafts"
                   mkdir -p "$PROCESSED" "$DRAFTS"
                   found=0
-                  for f in "$ATTACHMENTS"/*-voice.*; do
+                  for f in "$ATTACHMENTS"/*-voice*.*; do
                     [ -f "$f" ] || continue
                     found=1
                     base=$(basename "$f")
                     prefix="${base%%-voice*}"
-                    if ls "$DRAFTS/${prefix}-"*.md >/dev/null 2>&1; then
+                    # <ts>-voice@<folder>.<ext> routes the transcript to vault/<folder>/
+                    DEST="$DRAFTS"
+                    TAGS="[capture, voice]"
+                    rest="${base#*-voice}"
+                    case "$rest" in
+                      @*)
+                        folder="${rest#@}"
+                        folder="${folder%%.*}"
+                        case ",$CAPTURE_FOLDERS," in
+                          *",$folder,"*) DEST="$VAULT/$folder"; TAGS="[capture, voice, $folder]" ;;
+                          *) echo "Unknown folder '$folder' for $base -- using drafts" ;;
+                        esac
+                        ;;
+                    esac
+                    mkdir -p "$DEST"
+                    if ls "$DEST/${prefix}-"*.md >/dev/null 2>&1; then
                       echo "Already transcribed: $base"
                       continue
                     fi
@@ -67,9 +82,9 @@ spec:
                     fi
                     [ -z "$derived_title" ] && derived_title=$(echo "$text" | cut -d'.' -f1 | cut -c1-60)
                     slug=$(echo "$derived_title" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/-\+$//')
-                    draft="$DRAFTS/${prefix}-${slug}.md"
+                    draft="$DEST/${prefix}-${slug}.md"
                     timestamp=$(date '+%Y-%m-%d %H:%M')
-                    printf -- '---\ndate: %s\ntags: [capture, voice]\n---\n\n# %s\n\n%s\n' "$timestamp" "$derived_title" "$text" > "$draft"
+                    printf -- '---\ndate: %s\ntags: %s\n---\n\n# %s\n\n%s\n' "$timestamp" "$TAGS" "$derived_title" "$text" > "$draft"
                     mv "$f" "$PROCESSED/$base"
                     echo "Done: $base"
                   done
@@ -77,6 +92,8 @@ spec:
               env:
                 - name: VAULT_PATH
                   value: /vault
+                - name: CAPTURE_FOLDERS
+                  value: north-star
                 - name: WHISPER_URL
                   value: http://whisper.whisper.svc.cluster.local:9000
                 - name: LITELLM_URL

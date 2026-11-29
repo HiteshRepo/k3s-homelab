@@ -1,0 +1,60 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// defaultFolder is where captures land when no folder is requested (the inbox).
+const defaultFolder = "drafts"
+
+// defaultAllowedFolders is used when CAPTURE_FOLDERS is unset.
+const defaultAllowedFolders = "north-star"
+
+// allowedFolders is the whitelist of vault folders a capture may target.
+var allowedFolders = parseAllowedFolders("")
+
+// parseAllowedFolders turns a comma-separated list into a whitelist set.
+func parseAllowedFolders(csv string) map[string]bool {
+	if strings.TrimSpace(csv) == "" {
+		csv = defaultAllowedFolders
+	}
+	set := map[string]bool{}
+	for _, f := range strings.Split(csv, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			set[f] = true
+		}
+	}
+	return set
+}
+
+// resolveFolder validates a requested folder against the whitelist.
+// An empty request resolves to the drafts inbox.
+func resolveFolder(requested string, allowed map[string]bool) (string, error) {
+	requested = strings.TrimSpace(requested)
+	if requested == "" {
+		return defaultFolder, nil
+	}
+	if !allowed[requested] {
+		return "", fmt.Errorf("folder %q is not allowed", requested)
+	}
+	return requested, nil
+}
+
+// voiceFilename encodes the target folder into the audio filename so the
+// brain-watcher knows where to write the transcript: <ts>-voice@<folder><ext>.
+func voiceFilename(timestamp, folder, ext string) string {
+	name := timestamp + "-voice"
+	if folder != "" && folder != defaultFolder {
+		name += "@" + folder
+	}
+	return name + ext
+}
+
+// captureTags returns the frontmatter tag list for a note in the given folder.
+func captureTags(folder string) string {
+	if folder == defaultFolder {
+		return "[capture]"
+	}
+	return "[capture, " + folder + "]"
+}

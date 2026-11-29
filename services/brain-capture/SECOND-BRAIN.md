@@ -78,6 +78,19 @@ Authorization: Bearer <key from make brain-capture-secret>
 - **Syncthing sync port**: `192.168.29.203:22000` (LoadBalancer)
 - Turn off **Settings → Appearance → Show inline title** to avoid duplicate headings
 
+## Dedicated folders (north-star goal log)
+
+Captures can skip the `drafts/` inbox and land in a whitelisted folder. The whitelist is the `CAPTURE_FOLDERS` env var (comma-separated, default `north-star`) on both the deployment and the `brain-watcher` CronJob.
+
+| Capture | How to target a folder | Lands in |
+|---|---|---|
+| Text | JSON body `{"text": "...", "folder": "north-star"}` | `vault/north-star/` with `tags: [capture, north-star]` |
+| Voice | Form field `folder = north-star` next to `audio` | Saved as `<ts>-voice@north-star.m4a`; the watcher writes the transcript to `vault/north-star/` with `tags: [capture, voice, north-star]` |
+
+An unknown folder returns `400` from the API; an unknown `@folder` in an audio filename falls back to `drafts/`.
+
+**iOS Shortcuts for the goal log** — duplicate the two shortcuts above as **Goal Log** and **Goal Voice**, and add the `folder` key (`north-star`) to the JSON / form body. The north-star repo's `/north-star-sync` skill reads `vault/north-star/`, works out the day's progress with AI, and updates the North Star tracker.
+
 ## Note Format
 
 Every captured note includes YAML frontmatter:

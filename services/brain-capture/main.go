@@ -38,6 +38,8 @@ func main() {
 		llmModel = "ollama/llama3.2:3b"
 	}
 
+	allowedFolders = parseAllowedFolders(os.Getenv("CAPTURE_FOLDERS"))
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -167,11 +169,18 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Text  string `json:"text"`
-		Title string `json:"title"`
+		Text   string `json:"text"`
+		Title  string `json:"title"`
+		Folder string `json:"folder"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Text == "" {
 		http.Error(w, "body must be JSON with a non-empty text field", http.StatusBadRequest)
+		return
+	}
+
+	folder, err := resolveFolder(req.Folder, allowedFolders)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -183,16 +192,17 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 		title = firstSentence(req.Text)
 	}
 
-	draftsDir := filepath.Join(vaultPath, "drafts")
+	draftsDir := filepath.Join(vaultPath, folder)
 	if err := os.MkdirAll(draftsDir, 0755); err != nil {
-		http.Error(w, "failed to create drafts dir", http.StatusInternalServerError)
+		http.Error(w, "failed to create note folder", http.StatusInternalServerError)
 		return
 	}
 
 	filename := now.Format("2006-01-02-1504") + "-" + toSlug(title) + ".md"
 	filePath := filepath.Join(draftsDir, filename)
+	tags := captureTags(folder)
 	noteContent := func(t string) string {
-		return fmt.Sprintf("---\ndate: %s\ntags: [capture]\n---\n\n# %s\n\n%s\n", now.Format("2006-01-02 15:04"), t, req.Text)
+		return fmt.Sprintf("---\ndate: %s\ntags: %s\n---\n\n# %s\n\n%s\n", now.Format("2006-01-02 15:04"), tags, t, req.Text)
 	}
 
 	if err := os.WriteFile(filePath, []byte(noteContent(title)), 0644); err != nil {
@@ -237,13 +247,19 @@ func handleVoice(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
+	folder, err := resolveFolder(r.FormValue("folder"), allowedFolders)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	ext := filepath.Ext(header.Filename)
 	if ext == "" {
 		ext = ".m4a"
 	}
 
 	now := time.Now()
-	filename := now.Format("2006-01-02-1504") + "-voice" + ext
+	filename := voiceFilename(now.Format("2006-01-02-1504"), folder, ext)
 
 	attachmentsDir := filepath.Join(vaultPath, "Attachments")
 	if err := os.MkdirAll(attachmentsDir, 0755); err != nil {

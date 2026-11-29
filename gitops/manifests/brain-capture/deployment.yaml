@@ -20,6 +20,8 @@ spec:
           env:
             - name: VAULT_PATH
               value: /vault
+            - name: CAPTURE_FOLDERS
+              value: north-star
             - name: PORT
               value: "8080"
             - name: CAPTURE_API_KEY
