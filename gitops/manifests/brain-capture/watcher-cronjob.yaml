@@ -54,7 +54,7 @@ spec:
                     if [ -n "$LITELLM_URL" ] && [ -n "$LITELLM_API_KEY" ]; then
                       echo "Deriving title via LLM..."
                       payload=$(jq -n --arg m "$LLM_MODEL" --arg t "$text" \
-                        '{model: $m, messages: [{role: "user", content: ("Give this voice note a short title (max 6 words) and lightly clean up the transcript. Reply ONLY with valid JSON: {\"title\": \"...\", \"body\": \"...\"}.\n\nNote: " + $t)}]}')
+                        '{model: $m, messages: [{role: "user", content: ("Give this voice note a short title of max 6 words. Reply ONLY with valid JSON: {\"title\": \"...\"}.\n\nNote: " + $t)}]}')
                       llm_raw=$(curl -sf --max-time 60 -X POST "$LITELLM_URL/v1/chat/completions" \
                         -H "Authorization: Bearer $LITELLM_API_KEY" \
                         -H "Content-Type: application/json" \
@@ -63,15 +63,13 @@ spec:
                         msg=$(echo "$llm_raw" | jq -r '.choices[0].message.content // empty' 2>/dev/null)
                         clean=$(echo "$msg" | sed 's/```[a-z]*//g; s/```//g')
                         derived_title=$(echo "$clean" | jq -r '.title // empty' 2>/dev/null)
-                        derived_body=$(echo "$clean" | jq -r '.body // empty' 2>/dev/null)
                       fi
                     fi
                     [ -z "$derived_title" ] && derived_title=$(echo "$text" | cut -d'.' -f1 | cut -c1-60)
-                    [ -z "$derived_body" ] && derived_body="$text"
                     slug=$(echo "$derived_title" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/-\+$//')
                     draft="$DRAFTS/${prefix}-${slug}.md"
                     timestamp=$(date '+%Y-%m-%d %H:%M')
-                    printf -- '---\ndate: %s\ntags: [capture, voice]\n---\n\n# %s\n\n%s\n' "$timestamp" "$derived_title" "$derived_body" > "$draft"
+                    printf -- '---\ndate: %s\ntags: [capture, voice]\n---\n\n# %s\n\n%s\n' "$timestamp" "$derived_title" "$text" > "$draft"
                     mv "$f" "$PROCESSED/$base"
                     echo "Done: $base"
                   done

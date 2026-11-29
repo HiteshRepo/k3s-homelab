@@ -91,7 +91,7 @@ func deriveTitle(text string) (title, body string) {
 		return firstSentence(text), text
 	}
 
-	prompt := fmt.Sprintf("Give this note a short title (max 6 words) and lightly clean up the text. Reply ONLY with valid JSON: {\"title\": \"...\", \"body\": \"...\"}.\n\nNote: %s", text)
+	prompt := fmt.Sprintf("Give this note a short title of max 6 words. Reply ONLY with valid JSON: {\"title\": \"...\"}.\n\nNote: %s", text)
 	payload, _ := json.Marshal(map[string]any{
 		"model": llmModel,
 		"messages": []map[string]string{
@@ -129,7 +129,6 @@ func deriveTitle(text string) (title, body string) {
 
 	var result struct {
 		Title string `json:"title"`
-		Body  string `json:"body"`
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &result); err != nil {
 		// Try extracting the JSON object if wrapped in extra text
@@ -142,10 +141,7 @@ func deriveTitle(text string) (title, body string) {
 	if result.Title == "" {
 		return firstSentence(text), text
 	}
-	if result.Body == "" {
-		result.Body = text
-	}
-	return result.Title, result.Body
+	return result.Title, text
 }
 
 func withAuth(next http.HandlerFunc) http.HandlerFunc {
