@@ -17,15 +17,15 @@ spec:
     spec:
       containers:
         - name: whisper
-          image: ghcr.io/fedirz/faster-whisper-server:latest-cpu
+          image: onerahmet/openai-whisper-asr-webservice:latest
           imagePullPolicy: IfNotPresent
           env:
-            - name: WHISPER__MODEL
+            - name: ASR_MODEL
               value: base
-            - name: WHISPER__DEVICE
-              value: cpu
+            - name: ASR_ENGINE
+              value: faster_whisper
           ports:
-            - containerPort: 8000
+            - containerPort: 9000
           resources:
             requests:
               memory: 512Mi
@@ -43,5 +43,5 @@ spec:
   selector:
     app: whisper
   ports:
-    - port: 8000
+    - port: 9000
       name: http
