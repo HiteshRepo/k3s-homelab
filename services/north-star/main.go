@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	_ "time/tzdata" // TZ works without tzdata in the image
 )
 
 //go:embed web

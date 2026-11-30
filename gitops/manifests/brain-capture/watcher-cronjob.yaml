@@ -96,6 +96,8 @@ spec:
                   value: north-star
                 - name: WHISPER_URL
                   value: http://whisper.whisper.svc.cluster.local:9000
+                - name: TZ
+                  value: IST-5:30 # POSIX form: alpine has no tzdata; means UTC+5:30
                 - name: LITELLM_URL
                   value: http://litellm.litellm.svc.cluster.local:4000
                 - name: LITELLM_API_KEY

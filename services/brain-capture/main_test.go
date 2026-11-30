@@ -104,3 +104,18 @@ func TestHandleCaptureDefaultsToDrafts(t *testing.T) {
 		t.Fatalf("drafts note should keep plain capture tag:\n%s", content)
 	}
 }
+
+func TestFirstSentenceStopsAtLineBreak(t *testing.T) {
+	cases := map[string]string{
+		"testing 1\n\nPillar: company":             "testing 1",
+		"Walked 10 min. Sugar 112\nPillar: health": "Walked 10 min",
+		"  \n\nBooked the exam\nmore":              "Booked the exam",
+		"no punctuation at all":                    "no punctuation at all",
+		strings.Repeat("a", 80):                    strings.Repeat("a", 60),
+	}
+	for in, want := range cases {
+		if got := firstSentence(in); got != want {
+			t.Errorf("firstSentence(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

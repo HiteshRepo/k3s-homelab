@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	_ "time/tzdata" // TZ works without tzdata in the image
 )
 
 var (
@@ -72,7 +73,12 @@ func toSlug(s string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+// firstSentence is the instant title: the first non-empty line, up to its first . ! or ?, max 60 bytes.
 func firstSentence(text string) string {
+	text = strings.TrimSpace(text)
+	if i := strings.IndexByte(text, '\n'); i >= 0 {
+		text = strings.TrimSpace(text[:i])
+	}
 	for i, c := range text {
 		if c == '.' || c == '!' || c == '?' {
 			s := strings.TrimSpace(text[:i])
@@ -117,7 +123,9 @@ func deriveTitle(text string) (title, body string) {
 
 	var completion struct {
 		Choices []struct {
-			Message struct{ Content string `json:"content"` } `json:"message"`
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
 		} `json:"choices"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&completion); err != nil || len(completion.Choices) == 0 {

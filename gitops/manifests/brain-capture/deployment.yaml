@@ -22,6 +22,8 @@ spec:
               value: /vault
             - name: CAPTURE_FOLDERS
               value: north-star
+            - name: TZ
+              value: Asia/Kolkata
             - name: PORT
               value: "8080"
             - name: CAPTURE_API_KEY
