@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -73,87 +72,6 @@ func toSlug(s string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-// firstSentence is the instant title: the first non-empty line, up to its first . ! or ?, max 60 bytes.
-func firstSentence(text string) string {
-	text = strings.TrimSpace(text)
-	if i := strings.IndexByte(text, '\n'); i >= 0 {
-		text = strings.TrimSpace(text[:i])
-	}
-	for i, c := range text {
-		if c == '.' || c == '!' || c == '?' {
-			s := strings.TrimSpace(text[:i])
-			if len(s) > 60 {
-				s = s[:60]
-			}
-			return s
-		}
-	}
-	if len(text) > 60 {
-		return text[:60]
-	}
-	return strings.TrimSpace(text)
-}
-
-func deriveTitle(text string) (title, body string) {
-	if litellmURL == "" || litellmKey == "" {
-		return firstSentence(text), text
-	}
-
-	prompt := fmt.Sprintf("Give this note a short title of max 6 words. Reply ONLY with valid JSON: {\"title\": \"...\"}.\n\nNote: %s", text)
-	payload, _ := json.Marshal(map[string]any{
-		"model": llmModel,
-		"messages": []map[string]string{
-			{"role": "user", "content": prompt},
-		},
-	})
-
-	req, err := http.NewRequest(http.MethodPost, litellmURL+"/v1/chat/completions", bytes.NewReader(payload))
-	if err != nil {
-		return firstSentence(text), text
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+litellmKey)
-
-	client := &http.Client{Timeout: 20 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return firstSentence(text), text
-	}
-	defer resp.Body.Close()
-
-	var completion struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&completion); err != nil || len(completion.Choices) == 0 {
-		return firstSentence(text), text
-	}
-
-	content := completion.Choices[0].Message.Content
-	// Strip markdown fences the LLM might add
-	content = strings.ReplaceAll(content, "```json", "")
-	content = strings.ReplaceAll(content, "```", "")
-
-	var result struct {
-		Title string `json:"title"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &result); err != nil {
-		// Try extracting the JSON object if wrapped in extra text
-		start, end := strings.Index(content, "{"), strings.LastIndex(content, "}")
-		if start >= 0 && end > start {
-			json.Unmarshal([]byte(content[start:end+1]), &result)
-		}
-	}
-
-	if result.Title == "" {
-		return firstSentence(text), text
-	}
-	return result.Title, text
-}
-
 func withAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -177,12 +95,18 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Text   string `json:"text"`
-		Title  string `json:"title"`
-		Folder string `json:"folder"`
+		Text   string   `json:"text"`
+		Title  string   `json:"title"`
+		Folder string   `json:"folder"`
+		Tags   []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Text == "" {
 		http.Error(w, "body must be JSON with a non-empty text field", http.StatusBadRequest)
+		return
+	}
+	extraTags, err := validateTags(req.Tags)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -208,7 +132,7 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 
 	filename := now.Format("2006-01-02-1504") + "-" + toSlug(title) + ".md"
 	filePath := filepath.Join(draftsDir, filename)
-	tags := captureTags(folder)
+	tags := captureTags(folder, extraTags)
 	noteContent := func(t string) string {
 		return fmt.Sprintf("---\ndate: %s\ntags: %s\n---\n\n# %s\n\n%s\n", now.Format("2006-01-02 15:04"), tags, t, req.Text)
 	}
@@ -222,18 +146,11 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]string{"file": filename})
 
-	// Refine title with LLM in background — no blocking
+	// Refine title with LLM in background (retried if the LLM is down) — no blocking
 	if req.Title == "" {
-		go func() {
-			betterTitle, _ := deriveTitle(req.Text)
-			if toSlug(betterTitle) == toSlug(title) {
-				return
-			}
-			newPath := filepath.Join(draftsDir, now.Format("2006-01-02-1504")+"-"+toSlug(betterTitle)+".md")
-			if err := os.WriteFile(newPath, []byte(noteContent(betterTitle)), 0644); err == nil {
-				os.Remove(filePath)
-			}
-		}()
+		go refineTitle(filePath, noteContent(title), req.Text, currentLLM(), func(t string) (string, string) {
+			return filepath.Join(draftsDir, now.Format("2006-01-02-1504")+"-"+toSlug(t)+".md"), noteContent(t)
+		})
 	}
 }
 

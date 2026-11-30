@@ -21,7 +21,7 @@ const (
 	maxLogChars   = 2000
 	maxLogBody    = 16 << 10
 	captureFolder = "north-star"
-	pillarPrefix  = "Pillar: "
+	pillarPrefix  = "Pillar: " // older notes carried the pillar as a body line
 	notesShown    = 10
 	excerptChars  = 160
 )
@@ -69,15 +69,6 @@ func decodeLog(r *http.Request) (logRequest, error) {
 	return req, nil
 }
 
-// noteText adds the pillar as a last line so the sync knows where the note belongs.
-// It goes last because brain-capture titles a note from its first sentence.
-func noteText(req logRequest) string {
-	if req.Pillar == "" {
-		return req.Text
-	}
-	return req.Text + "\n\n" + pillarPrefix + req.Pillar
-}
-
 func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
 	req, err := decodeLog(r)
 	if err != nil {
@@ -89,7 +80,7 @@ func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, envelope{Error: "Quick log isn't set up yet: the service has no brain-capture key."})
 		return
 	}
-	file, err := s.capture.send(noteText(req))
+	file, err := s.capture.send(req.Text, req.Pillar)
 	if err != nil {
 		log.Printf("log: %v", err)
 		writeJSON(w, http.StatusBadGateway, envelope{Error: "Couldn't save the note. brain-capture didn't accept it; try again in a minute."})
@@ -98,8 +89,13 @@ func (s *server) handleLog(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, envelope{Success: true, Data: map[string]string{"file": file}})
 }
 
-func (c captureClient) send(text string) (string, error) {
-	body, err := json.Marshal(map[string]string{"text": text, "folder": captureFolder})
+// send posts a note; the pillar becomes a frontmatter tag (tags: [capture, north-star, <pillar>]).
+func (c captureClient) send(text, pillar string) (string, error) {
+	payload := map[string]interface{}{"text": text, "folder": captureFolder}
+	if pillar != "" {
+		payload["tags"] = []string{pillar}
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
 	}
@@ -169,6 +165,8 @@ func parseNote(file, md string) Note {
 					n.Date = strings.TrimSpace(v)
 				case "synced":
 					n.Synced = strings.TrimSpace(v) != ""
+				case "tags":
+					n.Pillar = pillarFromTags(v)
 				}
 			}
 			body = md[4+end+4:]
@@ -181,8 +179,10 @@ func parseNote(file, md string) Note {
 		case line == "":
 		case n.Title == "" && strings.HasPrefix(line, "# "):
 			n.Title = strings.TrimPrefix(line, "# ")
-		case strings.HasPrefix(line, pillarPrefix):
-			n.Pillar = strings.TrimSpace(strings.TrimPrefix(line, pillarPrefix))
+		case strings.HasPrefix(line, pillarPrefix): // notes saved before pillars became tags
+			if n.Pillar == "" {
+				n.Pillar = strings.TrimSpace(strings.TrimPrefix(line, pillarPrefix))
+			}
 		default:
 			rest = append(rest, line)
 		}
@@ -197,6 +197,16 @@ func parseNote(file, md string) Note {
 		n.Title = strings.TrimSuffix(file, ".md")
 	}
 	return n
+}
+
+// pillarFromTags finds a known pillar in a frontmatter tag list like "[capture, north-star, health]".
+func pillarFromTags(list string) string {
+	for _, t := range strings.Split(strings.Trim(strings.TrimSpace(list), "[]"), ",") {
+		if _, ok := pillarOrder[strings.TrimSpace(t)]; ok {
+			return strings.TrimSpace(t)
+		}
+	}
+	return ""
 }
 
 func truncate(s string, n int) string {

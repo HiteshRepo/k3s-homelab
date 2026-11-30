@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -51,10 +52,42 @@ func voiceFilename(timestamp, folder, ext string) string {
 	return name + ext
 }
 
-// captureTags returns the frontmatter tag list for a note in the given folder.
-func captureTags(folder string) string {
-	if folder == defaultFolder {
-		return "[capture]"
+// maxExtraTags caps the extra tags one capture may add.
+const maxExtraTags = 5
+
+var reTag = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+// validateTags checks extra tags from a request: lowercase letters, digits and dashes, at most 5.
+func validateTags(tags []string) ([]string, error) {
+	if len(tags) > maxExtraTags {
+		return nil, fmt.Errorf("at most %d tags", maxExtraTags)
 	}
-	return "[capture, " + folder + "]"
+	out := make([]string, 0, len(tags))
+	for _, t := range tags {
+		t = strings.TrimSpace(t)
+		if !reTag.MatchString(t) {
+			return nil, fmt.Errorf("tag %q must be lowercase letters, digits and dashes (max 32)", t)
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// captureTags returns the frontmatter tag list: capture, the folder (unless drafts), then extras without repeats.
+func captureTags(folder string, extra []string) string {
+	tags := []string{"capture"}
+	if folder != defaultFolder {
+		tags = append(tags, folder)
+	}
+	seen := map[string]bool{}
+	for _, t := range tags {
+		seen[t] = true
+	}
+	for _, t := range extra {
+		if !seen[t] {
+			seen[t] = true
+			tags = append(tags, t)
+		}
+	}
+	return "[" + strings.Join(tags, ", ") + "]"
 }

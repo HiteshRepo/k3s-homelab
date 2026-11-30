@@ -14,7 +14,7 @@ import (
 
 type captured struct {
 	auth string
-	body map[string]string
+	body map[string]interface{}
 }
 
 // fakeCapture stands in for brain-capture and records what it was sent.
@@ -67,8 +67,11 @@ func TestLogForwardsToBrainCapture(t *testing.T) {
 	if got.body["folder"] != "north-star" {
 		t.Errorf("folder = %q", got.body["folder"])
 	}
-	if got.body["text"] != "Walked 10 min after dinner\n\nPillar: health" {
+	if got.body["text"] != "Walked 10 min after dinner" {
 		t.Errorf("text = %q", got.body["text"])
+	}
+	if tags, _ := got.body["tags"].([]interface{}); len(tags) != 1 || tags[0] != "health" {
+		t.Errorf("tags = %v", got.body["tags"])
 	}
 }
 
@@ -80,6 +83,9 @@ func TestLogWithoutPillarSendsTextAsIs(t *testing.T) {
 	}
 	if got.body["text"] != "Booked the cert exam" {
 		t.Errorf("text = %q", got.body["text"])
+	}
+	if _, ok := got.body["tags"]; ok {
+		t.Errorf("tags sent without a pillar: %v", got.body["tags"])
 	}
 }
 
@@ -145,7 +151,7 @@ func TestNotesListsNewestFirst(t *testing.T) {
 		}
 	}
 	write("2026-11-29-2100-walked.md", "---\ndate: 2026-11-29 21:00\nsynced: 2026-11-30\ntags: [capture, north-star]\n---\n\n# Walked after dinner\n\nWalked after dinner. 10 min.\n\nPillar: health\n")
-	write("2026-11-30-0815-cert.md", "---\ndate: 2026-11-30 08:15\ntags: [capture, north-star]\n---\n\n# Looked up the cert\n\nFound the Claude cert page.\n")
+	write("2026-11-30-0815-cert.md", "---\ndate: 2026-11-30 08:15\ntags: [capture, north-star, career]\n---\n\n# Looked up the cert\n\nFound the Claude cert page.\n")
 	write("README.txt", "ignored")
 	rec, env := getWithAuth(t, h, "/api/notes", "Bearer "+testKey)
 	if rec.Code != http.StatusOK || !env.Success {
@@ -156,7 +162,7 @@ func TestNotesListsNewestFirst(t *testing.T) {
 		t.Fatalf("notes = %v", list)
 	}
 	first, second := list[0].(map[string]interface{}), list[1].(map[string]interface{})
-	if first["title"] != "Looked up the cert" || first["synced"] != false || first["date"] != "2026-11-30 08:15" {
+	if first["title"] != "Looked up the cert" || first["synced"] != false || first["date"] != "2026-11-30 08:15" || first["pillar"] != "career" {
 		t.Errorf("first = %v", first)
 	}
 	if second["synced"] != true || second["excerpt"] != "10 min." || second["pillar"] != "health" {

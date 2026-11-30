@@ -17,7 +17,7 @@ Homelab      ─── brain-watcher CronJob (every 5 min) ───────
                    └── LiteLLM     →  title  →  vault/drafts/TIMESTAMP-title.md
 ```
 
-**Title derivation for text notes** is async: note is written instantly with the first sentence as a placeholder title, then the LLM renames it in the background (~10s later).
+**Title derivation for text notes** is async: note is written instantly with a placeholder title (first sentence of the first line, cut at a word boundary to 60 characters), then the LLM renames it in the background. If LiteLLM is down, it retries after 10 s, 1 min and 5 min, logging each failure, and gives up without touching the note if it was edited, synced or moved in the meantime.
 
 ## Components
 
@@ -88,6 +88,8 @@ Captures can skip the `drafts/` inbox and land in a whitelisted folder. The whit
 | Voice | Form field `folder = north-star` next to `audio` | Saved as `<ts>-voice@north-star.m4a`; the watcher writes the transcript to `vault/north-star/` with `tags: [capture, voice, north-star]` |
 
 An unknown folder returns `400` from the API; an unknown `@folder` in an audio filename falls back to `drafts/`.
+
+Text captures may also send `"tags": ["health"]` (up to 5; lowercase letters, digits and dashes). They are added after the folder tag: `tags: [capture, north-star, health]`. The North Star page's Quick log uses this for the pillar.
 
 **iOS Shortcuts for the goal log** — duplicate the two shortcuts above as **Goal Log** and **Goal Voice**, and add the `folder` key (`north-star`) to the JSON / form body. The north-star repo's `/north-star-sync` skill reads `vault/north-star/`, works out the day's progress with AI, and updates the North Star tracker.
 
