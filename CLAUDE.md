@@ -133,7 +133,7 @@ Service URLs (add all to `/etc/hosts` pointing at `192.168.1.200`):
 | brain-capture | `https://brain.lab.hiteshp.in` · `https://brain.hiteshpattanayak.com` | API key from `make brain-capture-secret` |
 | Syncthing | `https://syncthing.lab.hiteshp.in` | — |
 | Study Queue | `https://study.lab.hiteshp.in` · `https://study.hiteshpattanayak.com` | no auth |
-| North Star | `https://north-star.lab.hiteshp.in` | LAN only, no tunnel (health data); read-only view of `<vault>/north-star-plan/` |
+| North Star | `https://north-star.lab.hiteshp.in` · `https://north-star.hiteshpattanayak.com` | Cloudflare Access (email login) on the public hostname — the page shows health data; read-only view of `<vault>/north-star-plan/` |
 
 **Secrets that must be created manually** before ArgoCD deploys the respective app (cannot be stored in Git):
 
@@ -152,6 +152,8 @@ Get the cloudflared token from Cloudflare Zero Trust → Networks → Tunnels �
 The brain-capture tunnel route (`brain.hiteshpattanayak.com`) points to `http://brain-capture.brain-capture.svc.cluster.local:8080` — used by iOS Shortcuts since `brain.lab.hiteshp.in` uses a self-signed cert.
 
 The study queue tunnel route (`study.hiteshpattanayak.com`) points to `http://study.study.svc.cluster.local:8080` — add this in Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Public Hostnames.
+
+The North Star tunnel route (`north-star.hiteshpattanayak.com`) points to `http://north-star.north-star.svc.cluster.local:8080`. The service has no login of its own and shows health data, so keep a Cloudflare Access application (Zero Trust → Access → Applications, allow only your email) in front of this hostname.
 
 See [SECOND-BRAIN.md](services/brain-capture/SECOND-BRAIN.md) for full documentation of the second brain system.
 
