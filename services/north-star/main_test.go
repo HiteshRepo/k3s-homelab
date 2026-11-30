@@ -133,3 +133,13 @@ func TestAPIRejectsEverythingWhenNoKeyConfigured(t *testing.T) {
 		}
 	}
 }
+
+func TestStaticFilesAreNotCached(t *testing.T) {
+	h := testServer(t, nil)
+	for _, path := range []string{"/", "/app.js", "/style.css"} {
+		rec, _ := getWithAuth(t, h, path, "")
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: status %d Cache-Control %q", path, rec.Code, rec.Header().Get("Cache-Control"))
+		}
+	}
+}

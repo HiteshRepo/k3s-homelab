@@ -139,7 +139,12 @@ func newMux(s *server) http.Handler {
 	if err != nil {
 		log.Fatalf("embedded web files: %v", err)
 	}
-	mux.Handle("GET /", http.FileServer(http.FS(static)))
+	files := http.FileServer(http.FS(static))
+	// no-cache: browsers and Cloudflare must revalidate, so a new deploy shows up right away.
+	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		files.ServeHTTP(w, r)
+	}))
 	return securityHeaders(mux)
 }
 
