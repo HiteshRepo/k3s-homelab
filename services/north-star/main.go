@@ -64,6 +64,7 @@ func (s *server) loadPlans() ([]Plan, []string, error) {
 		}
 		plans = append(plans, WithStatus(p, now))
 	}
+	plans = markSides(plans)
 	// Pillar order first; within a pillar the main plan comes before side bets.
 	sort.SliceStable(plans, func(i, j int) bool {
 		if ri, rj := rank(plans[i].Pillar), rank(plans[j].Pillar); ri != rj {
@@ -72,6 +73,33 @@ func (s *server) loadPlans() ([]Plan, []string, error) {
 		return !plans[i].Side && plans[j].Side
 	})
 	return plans, skipped, nil
+}
+
+// markSides returns a copy of plans with Side set. A plan alone on its pillar is that pillar's main
+// plan. When a pillar has several, the main one is the first whose Role starts with "Main", else
+// the first with no Role, else the first; the rest are side bets (a slow cook, a mini stride…).
+func markSides(plans []Plan) []Plan {
+	out := make([]Plan, len(plans))
+	copy(out, plans)
+	score := func(p Plan) int {
+		switch {
+		case strings.HasPrefix(strings.ToLower(p.Role), "main"):
+			return 2
+		case p.Role == "":
+			return 1
+		}
+		return 0
+	}
+	main := map[string]int{}
+	for i, p := range out {
+		if j, seen := main[p.Pillar]; !seen || score(p) > score(out[j]) {
+			main[p.Pillar] = i
+		}
+	}
+	for i := range out {
+		out[i].Side = main[out[i].Pillar] != i
+	}
+	return out
 }
 
 func rank(pillar string) string {

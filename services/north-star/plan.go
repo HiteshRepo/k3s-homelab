@@ -85,8 +85,6 @@ func ParsePlan(md, file string) (Plan, error) {
 		case "Role":
 			if p.Role == "" {
 				p.Role = strings.TrimSpace(reRoleEnd.ReplaceAllString(m[2], ""))
-				// A plan is a side bet (slow cook, mini stride…) unless its role is the main bet.
-				p.Side = !strings.HasPrefix(strings.ToLower(p.Role), "main")
 			}
 		case "Cadence":
 			if p.Cadence == "" {

@@ -60,11 +60,12 @@
   }
 
   // ---------- 1. goal ----------
-  function goalCard(p) {
+  // withSides: the pillar also has side bets, so name this plan and its cadence.
+  function goalCard(p, withSides) {
     const share = p.progress.total ? p.progress.reached / p.progress.total : 0;
-    const who = [p.role, p.cadence].filter(Boolean).join(" · ");
+    const who = withSides ? [p.name, p.role, p.cadence].filter(Boolean).join(" · ") : "";
     return el("section", "card goal",
-      el("div", "spread", el("div", "lbl", "Goal"), who ? el("span", "small muted", (p.role ? p.name + " · " : "") + who) : null),
+      el("div", "spread", el("div", "lbl", "Goal"), who ? el("span", "small muted", who) : null),
       el("div", "spread", el("h2", null, p.goal || nameOf(p.pillar)), p.deadline ? duePill(p.deadline) : el("span", "pill mute", "no deadline")),
       bar(share),
       el("p", "small muted", `${p.progress.reached} of ${p.progress.total} milestones reached`));
@@ -156,7 +157,8 @@
     const p = mainOf(active);
     renderTabs();
     if (!p) { view.replaceChildren(el("p", "empty", "No plans found yet. Run /north-star-push on your Mac to copy them into the vault.")); return; }
-    view.replaceChildren(goalCard(p), road.card(p), nowCard(p), ...sidesOf(active, p).map(sideCard), quick.card(), quick.notesCard());
+    const sides = sidesOf(active, p);
+    view.replaceChildren(goalCard(p, sides.length > 0), road.card(p), nowCard(p), ...sides.map(sideCard), quick.card(), quick.notesCard());
   }
   function select(pillar) {
     active = pillar;

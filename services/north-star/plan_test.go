@@ -190,16 +190,34 @@ func TestMilestoneShortLabel(t *testing.T) {
 
 func TestRoleAndCadence(t *testing.T) {
 	side := mustParse(t, "# Clapmatic\n\n## Metadata\n- **Pillar:** company\n- **Role:** Slow cook — complex, fund it later (decided 29 Nov 2026)\n- **Cadence:** 1 hr on weekends\n\n## Plan\n### k1 · Deployed\n- [ ] Fix blockers\n")
-	if side.Name != "Clapmatic" || side.Role != "Slow cook" || !side.Side || side.Cadence != "1 hr on weekends" {
-		t.Errorf("side: name %q role %q side %v cadence %q", side.Name, side.Role, side.Side, side.Cadence)
+	if side.Name != "Clapmatic" || side.Role != "Slow cook" || side.Cadence != "1 hr on weekends" {
+		t.Errorf("side: name %q role %q cadence %q", side.Name, side.Role, side.Cadence)
 	}
 	main := mustParse(t, "## Metadata\n- **Pillar:** company\n- **Role:** Main bet (decided 29 Nov 2026)\n\n## Plan\n")
-	if main.Role != "Main bet" || main.Side || main.Cadence != "" {
-		t.Errorf("main: role %q side %v cadence %q", main.Role, main.Side, main.Cadence)
+	if main.Role != "Main bet" || main.Cadence != "" {
+		t.Errorf("main: role %q cadence %q", main.Role, main.Cadence)
 	}
-	none := mustParse(t, "## Metadata\n- **Pillar:** health\n\n## Plan\n")
-	if none.Role != "" || none.Side {
-		t.Errorf("no role: role %q side %v", none.Role, none.Side)
+}
+
+func TestMarkSides(t *testing.T) {
+	plans := []Plan{
+		{Pillar: "company", File: "clapmatic.md", Role: "Slow cook"},
+		{Pillar: "company", File: "chroniclog.md", Role: "Main bet"},
+		{Pillar: "career", File: "career.md", Role: "Keep the job, and grow in it"},
+		{Pillar: "family", File: "a.md"},
+		{Pillar: "family", File: "b.md"},
+		{Pillar: "health", File: "x.md", Role: "Mini stride"},
+		{Pillar: "health", File: "y.md"},
+	}
+	got := markSides(plans)
+	want := map[string]bool{"clapmatic.md": true, "chroniclog.md": false, "career.md": false, "a.md": false, "b.md": true, "x.md": true, "y.md": false}
+	for _, p := range got {
+		if p.Side != want[p.File] {
+			t.Errorf("%s side = %v, want %v", p.File, p.Side, want[p.File])
+		}
+	}
+	if plans[0].Side {
+		t.Error("markSides changed its input")
 	}
 }
 
