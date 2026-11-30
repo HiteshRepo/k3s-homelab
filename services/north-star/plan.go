@@ -35,7 +35,11 @@ type Milestone struct {
 type Plan struct {
 	Pillar     string      `json:"pillar"`
 	File       string      `json:"file"`
+	Name       string      `json:"name"`
 	Goal       string      `json:"goal"`
+	Role       string      `json:"role,omitempty"`
+	Side       bool        `json:"side"`
+	Cadence    string      `json:"cadence,omitempty"`
 	Deadline   *Due        `json:"deadline,omitempty"`
 	Milestones []Milestone `json:"milestones"`
 	Inbox      []Step      `json:"inbox"`
@@ -45,7 +49,9 @@ type Plan struct {
 }
 
 var (
-	reMeta      = regexp.MustCompile(`(?m)^- \*\*(Pillar|Goal|Deadline):\*\*\s*(.+?)\s*$`)
+	reMeta      = regexp.MustCompile(`(?m)^- \*\*(Pillar|Goal|Deadline|Role|Cadence):\*\*\s*(.+?)\s*$`)
+	reTitle     = regexp.MustCompile(`(?m)^# (.+?)\s*$`)
+	reRoleEnd   = regexp.MustCompile(`\s+(—|-|\().*$`)
 	reMsHead    = regexp.MustCompile(`^### ([a-z]\d+) · (.+?)\s*$`)
 	reMsSuffix  = regexp.MustCompile(`\s*\((by|reached) ([^)]+)\)$`)
 	reMsShort   = regexp.MustCompile(`\s*\[([^\]]+)\]$`)
@@ -76,11 +82,26 @@ func ParsePlan(md, file string) (Plan, error) {
 			if p.Goal == "" {
 				p.Goal = m[2]
 			}
+		case "Role":
+			if p.Role == "" {
+				p.Role = strings.TrimSpace(reRoleEnd.ReplaceAllString(m[2], ""))
+				// A plan is a side bet (slow cook, mini stride…) unless its role is the main bet.
+				p.Side = !strings.HasPrefix(strings.ToLower(p.Role), "main")
+			}
+		case "Cadence":
+			if p.Cadence == "" {
+				p.Cadence = m[2]
+			}
 		case "Deadline":
 			if p.Deadline == nil {
 				p.Deadline = parseDue(strings.Replace(m[2], " (placeholder)", ", placeholder", 1))
 			}
 		}
+	}
+	if t := reTitle.FindStringSubmatch(md); t != nil {
+		p.Name = t[1]
+	} else {
+		p.Name = strings.TrimSuffix(file, ".md")
 	}
 	if p.Pillar == "" {
 		return Plan{}, fmt.Errorf("%s: missing \"- **Pillar:** <id>\" in Metadata", file)

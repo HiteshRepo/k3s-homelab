@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -141,5 +142,24 @@ func TestStaticFilesAreNotCached(t *testing.T) {
 		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-cache" {
 			t.Errorf("%s: status %d Cache-Control %q", path, rec.Code, rec.Header().Get("Cache-Control"))
 		}
+	}
+}
+
+func TestPlansPutMainBeforeSideWithinPillar(t *testing.T) {
+	side := "## Metadata\n- **Pillar:** company\n- **Role:** Slow cook\n\n## Plan\n### k1 · Deployed\n- [ ] Fix\n"
+	h := testServer(t, map[string]string{"aaa-clapmatic.md": side, "chroniclog.md": samplePlan, "family.md": familyPlan})
+	_, env := get(t, h, "/api/plans")
+	plans := env.Data.([]interface{})
+	order := []string{}
+	for _, p := range plans {
+		m := p.(map[string]interface{})
+		order = append(order, m["file"].(string))
+	}
+	if strings.Join(order, ",") != "chroniclog.md,aaa-clapmatic.md,family.md" {
+		t.Errorf("order = %v", order)
+	}
+	_, env = get(t, h, "/api/plans/company")
+	if env.Data.(map[string]interface{})["file"] != "chroniclog.md" {
+		t.Errorf("pillar lookup should return the main plan, got %v", env.Data.(map[string]interface{})["file"])
 	}
 }

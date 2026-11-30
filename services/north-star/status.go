@@ -48,7 +48,11 @@ func parseDue(raw string) *Due {
 		case "2006":
 			t = time.Date(t.Year(), 12, 31, 0, 0, 0, 0, time.Local)
 		}
-		return &Due{Label: s, Date: t.Format("2006-01-02"), Placeholder: placeholder}
+		label := s
+		if layout == "2006-01-02" {
+			label = t.Format("2 Jan 2006") // ISO in the plan reads as "4 Jan 2027" on the page
+		}
+		return &Due{Label: label, Date: t.Format("2006-01-02"), Placeholder: placeholder}
 	}
 	return nil
 }

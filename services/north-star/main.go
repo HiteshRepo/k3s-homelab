@@ -64,7 +64,13 @@ func (s *server) loadPlans() ([]Plan, []string, error) {
 		}
 		plans = append(plans, WithStatus(p, now))
 	}
-	sort.SliceStable(plans, func(i, j int) bool { return rank(plans[i].Pillar) < rank(plans[j].Pillar) })
+	// Pillar order first; within a pillar the main plan comes before side bets.
+	sort.SliceStable(plans, func(i, j int) bool {
+		if ri, rj := rank(plans[i].Pillar), rank(plans[j].Pillar); ri != rj {
+			return ri < rj
+		}
+		return !plans[i].Side && plans[j].Side
+	})
 	return plans, skipped, nil
 }
 

@@ -7,7 +7,7 @@
   // deps: { el, fmtDate(iso), timeLeft(days) }
   window.NorthStarRoad = function (deps) {
     const { el } = deps;
-    const picked = {}; // pillar → milestone id the viewer clicked (kept across refreshes)
+    const picked = {}; // plan file → milestone id the viewer clicked (kept across refreshes)
 
     // Compact date for under a dot: "13 Dec" this year, "Jan ’27" later, "2029" for year-only.
     function compact(iso, label, now) {
@@ -41,12 +41,13 @@
       return next ? next.id : "";
     }
 
-    function card(p) {
+    // The road and its detail line, without a card around them.
+    function strip(p) {
       const ms = p.milestones;
-      if (!ms.length) return el("section", "card", el("div", "lbl", "Milestones"), el("p", "empty", "No milestones in this plan yet."));
+      if (!ms.length) return [el("p", "empty", "No milestones in this plan yet.")];
       const now = new Date();
       const keys = keyIds(ms);
-      if (!ms.some((m) => m.id === picked[p.pillar])) picked[p.pillar] = defaultPick(p);
+      if (!ms.some((m) => m.id === picked[p.file])) picked[p.file] = defaultPick(p);
       const curIdx = ms.findIndex((m) => m.state === "current");
 
       const detail = el("div", "road-detail");
@@ -57,7 +58,7 @@
           el("span", "when", dateUnder(m, now)));
         b.type = "button";
         b.setAttribute("aria-label", `${m.title}, ${detailDate(m)}`);
-        b.addEventListener("click", () => { picked[p.pillar] = m.id; show(m); });
+        b.addEventListener("click", () => { picked[p.file] = m.id; show(m); });
         return el("li", null, b);
       });
       const road = el("ol", "road", stops);
@@ -71,11 +72,14 @@
           el("span", "when", detailDate(m)));
         road.querySelectorAll(".stop").forEach((s, i) => s.setAttribute("aria-pressed", String(ms[i].id === m.id)));
       }
-      show(ms.find((m) => m.id === picked[p.pillar]));
-
-      return el("section", "card", el("div", "lbl", "Milestones"), road, detail);
+      show(ms.find((m) => m.id === picked[p.file]));
+      return [road, detail];
     }
 
-    return { card };
+    function card(p) {
+      return el("section", "card", el("div", "lbl", "Milestones"), strip(p));
+    }
+
+    return { card, strip };
   };
 })();

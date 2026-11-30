@@ -153,7 +153,7 @@ func TestParseDue(t *testing.T) {
 		{"6 Dec 2026", "6 Dec 2026", "2026-12-06", false},
 		{"Feb 2027, placeholder", "Feb 2027", "2027-02-28", true},
 		{"2029, placeholder", "2029", "2029-12-31", true},
-		{"2026-12-13", "2026-12-13", "2026-12-13", false},
+		{"2026-12-13", "13 Dec 2026", "2026-12-13", false},
 	}
 	for _, c := range cases {
 		d := parseDue(c.in)
@@ -185,5 +185,30 @@ func TestMilestoneShortLabel(t *testing.T) {
 		if m.Title != c.title || m.Short != c.short || due != c.due {
 			t.Errorf("%q → title %q short %q due %q", c.head, m.Title, m.Short, due)
 		}
+	}
+}
+
+func TestRoleAndCadence(t *testing.T) {
+	side := mustParse(t, "# Clapmatic\n\n## Metadata\n- **Pillar:** company\n- **Role:** Slow cook — complex, fund it later (decided 29 Nov 2026)\n- **Cadence:** 1 hr on weekends\n\n## Plan\n### k1 · Deployed\n- [ ] Fix blockers\n")
+	if side.Name != "Clapmatic" || side.Role != "Slow cook" || !side.Side || side.Cadence != "1 hr on weekends" {
+		t.Errorf("side: name %q role %q side %v cadence %q", side.Name, side.Role, side.Side, side.Cadence)
+	}
+	main := mustParse(t, "## Metadata\n- **Pillar:** company\n- **Role:** Main bet (decided 29 Nov 2026)\n\n## Plan\n")
+	if main.Role != "Main bet" || main.Side || main.Cadence != "" {
+		t.Errorf("main: role %q side %v cadence %q", main.Role, main.Side, main.Cadence)
+	}
+	none := mustParse(t, "## Metadata\n- **Pillar:** health\n\n## Plan\n")
+	if none.Role != "" || none.Side {
+		t.Errorf("no role: role %q side %v", none.Role, none.Side)
+	}
+}
+
+func TestISODueGetsReadableLabel(t *testing.T) {
+	d := parseDue("2027-01-04")
+	if d == nil || d.Label != "4 Jan 2027" || d.Date != "2027-01-04" {
+		t.Fatalf("due = %+v", d)
+	}
+	if d := parseDue("2027-04-27, placeholder"); d == nil || d.Label != "27 Apr 2027" || !d.Placeholder {
+		t.Fatalf("placeholder due = %+v", d)
 	}
 }
