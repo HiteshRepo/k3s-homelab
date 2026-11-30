@@ -34,6 +34,14 @@ spec:
                 secretKeyRef:
                   name: north-star-keys
                   key: api-key
+            - name: BRAIN_CAPTURE_URL
+              value: http://brain-capture.brain-capture.svc.cluster.local:8080/capture
+            - name: BRAIN_CAPTURE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: brain-capture-key
+                  key: api-key
+                  optional: true
             - name: TZ
               value: Asia/Kolkata
           ports:

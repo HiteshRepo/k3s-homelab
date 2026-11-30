@@ -128,6 +128,16 @@ north-star-secret: ## Create the north-star API key secret (auto-generated, prot
 	  echo "Save this — it won't be shown again."; \
 	}
 
+.PHONY: north-star-capture-key
+north-star-capture-key: ## Copy the brain-capture API key into north-star namespace (Quick log; run after brain-capture-secret)
+	@API_KEY=$$(kubectl get secret brain-capture-keys -n brain-capture -o jsonpath='{.data.api-key}' | base64 -d); \
+	kubectl create namespace north-star --dry-run=client -o yaml | kubectl apply -f -; \
+	kubectl create secret generic brain-capture-key \
+	  --namespace north-star \
+	  --from-literal=api-key=$$API_KEY \
+	  --dry-run=client -o yaml | kubectl apply -f -; \
+	echo "brain-capture key copied to north-star namespace"
+
 # ─── Cloudflare Tunnel ────────────────────────────────────────────────────────
 
 TUNNEL_TOKEN ?= ""

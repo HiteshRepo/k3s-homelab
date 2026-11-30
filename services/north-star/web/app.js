@@ -16,6 +16,15 @@
   function getKey() { try { return localStorage.getItem(KEY_STORE) || memKey; } catch (_) { return memKey; } }
   function setKey(k) { memKey = k; try { k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE); } catch (_) { /* memory only */ } }
 
+  // fetch with the key; on 401 forget it, ask again and resolve to null.
+  async function api(path, opts) {
+    const o = Object.assign({}, opts);
+    o.headers = Object.assign({}, o.headers, { Authorization: "Bearer " + getKey() });
+    const res = await fetch(path, o);
+    if (res.status === 401) { setKey(""); askForKey("That key didn't work. Check it and try again."); return null; }
+    return res;
+  }
+
   function el(tag, cls, ...kids) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -75,10 +84,15 @@
 
   // ---------- 3. now ----------
   function stepItem(s, isNext) {
+    const logDone = el("button", "link", "log done");
+    logDone.type = "button";
+    logDone.title = "Write a note that this step is done";
+    logDone.addEventListener("click", () => quick.prefill(s.title, active));
     return el("li", isNext ? "next" : "",
       el("span", "dot", isNext ? "→" : "○"),
       el("span", "t", s.title),
-      isNext ? el("span", "pill acc", "next") : null);
+      isNext ? el("span", "pill acc", "next") : null,
+      logDone);
   }
   function doneList(done) {
     if (!done.length) return null;
@@ -130,7 +144,7 @@
     const p = plans.find((x) => x.pillar === active);
     renderTabs();
     if (!p) { view.replaceChildren(el("p", "empty", "No plans found yet. Run /north-star-sync on your Mac to copy them into the vault.")); return; }
-    view.replaceChildren(goalCard(p), milestonesCard(p), nowCard(p));
+    view.replaceChildren(goalCard(p), milestonesCard(p), nowCard(p), quick.card(), quick.notesCard());
   }
   function select(pillar) {
     active = pillar;
@@ -189,14 +203,15 @@
     const key = getKey();
     if (!key) { askForKey(""); return; }
     try {
-      const res = await fetch("api/plans", { cache: "no-store", headers: { Authorization: "Bearer " + key } });
-      if (res.status === 401) { setKey(""); askForKey("That key didn't work. Check it and try again."); return; }
+      const res = await api("api/plans", { cache: "no-store" });
+      if (!res) return;
       forget.hidden = false;
       const body = await res.json();
       if (!res.ok || !body.success) throw new Error(body.error || "HTTP " + res.status);
       plans = body.data || [];
       if (!plans.some((p) => p.pillar === active)) active = plans.length ? plans[0].pillar : "";
       render();
+      quick.loadNotes();
       const skipped = (body.skipped || []).length ? ` · couldn't read ${body.skipped.join(", ")}` : "";
       status.textContent = "Updated " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) + skipped;
       status.classList.toggle("err", !!skipped);
@@ -207,6 +222,11 @@
     }
   }
 
+  const quick = window.NorthStarQuickLog({
+    el, api, nameOf,
+    pillars: () => plans.map((p) => ({ id: p.pillar, name: nameOf(p.pillar) })),
+    activePillar: () => active,
+  });
   const forget = $("forget");
   forget.addEventListener("click", () => { setKey(""); askForKey(""); });
   $("refresh").addEventListener("click", load);

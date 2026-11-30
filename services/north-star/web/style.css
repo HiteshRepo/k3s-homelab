@@ -68,3 +68,18 @@ form.key input:focus{border-color:var(--accent);outline:none}
 form.key .err{color:var(--bad)}
 .status-row{display:flex;gap:8px;align-items:center}
 form.key input.secret{-webkit-text-security:disc}
+form.log textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:72px;font:14px/1.5 var(--sans);color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+form.log textarea:focus,form.log select:focus{border-color:var(--accent);outline:none}
+form.log .row{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}
+form.log select{font:13px var(--sans);color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+button.primary:disabled{opacity:.6;cursor:wait}
+.small.ok{color:var(--ok)}.small.err{color:var(--bad)}
+button.link{border:0;background:none;padding:0 2px;margin-left:auto;font:12px var(--mono);color:var(--muted);white-space:nowrap}
+button.link:hover{color:var(--accent);text-decoration:underline}
+ol.notes{list-style:none;margin:0;padding:0}
+ol.notes li{padding:8px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+ol.notes li:first-child{border-top:0}
+ol.notes li .t{font-size:14px;font-weight:500}
+ol.notes li p{margin:0}
+ol.notes li .tag{align-self:flex-start}

@@ -34,6 +34,7 @@ make litellm-secret OPENAI_API_KEY=sk-... ANTHROPIC_API_KEY=sk-ant-...  # Create
 make brain-capture-secret          # Create the brain-capture API key secret (auto-generated)
 make brain-capture-litellm-key     # Copy LiteLLM master key into brain-capture namespace
 make north-star-secret             # Create the north-star API key secret (auto-generated)
+make north-star-capture-key        # Copy brain-capture API key into north-star namespace (Quick log)
 ```
 
 For ad-hoc operations not covered by the Makefile:
@@ -134,7 +135,7 @@ Service URLs (add all to `/etc/hosts` pointing at `192.168.1.200`):
 | brain-capture | `https://brain.lab.hiteshp.in` · `https://brain.hiteshpattanayak.com` | API key from `make brain-capture-secret` |
 | Syncthing | `https://syncthing.lab.hiteshp.in` | — |
 | Study Queue | `https://study.lab.hiteshp.in` · `https://study.hiteshpattanayak.com` | no auth |
-| North Star | `https://north-star.lab.hiteshp.in` · `https://north-star.hiteshpattanayak.com` | API key (`Authorization: Bearer`, secret `north-star-keys`) on `/api/*`; the page asks for it once per browser. Read-only view of `<vault>/north-star-plan/` |
+| North Star | `https://north-star.lab.hiteshp.in` · `https://north-star.hiteshpattanayak.com` | API key (`Authorization: Bearer`, secret `north-star-keys`) on `/api/*`; the page asks for it once per browser. Reads `<vault>/north-star-plan/` and recent notes in `<vault>/north-star/`; Quick log posts notes through brain-capture |
 
 **Secrets that must be created manually** before ArgoCD deploys the respective app (cannot be stored in Git):
 
@@ -147,6 +148,7 @@ make brain-capture-litellm-key                # Copy LiteLLM master key into bra
 make study-secret                             # study API key (auto-generated, protects write endpoints)
 make study-litellm-key                        # Copy LiteLLM master key into study namespace
 make north-star-secret                        # north-star API key (auto-generated, protects /api/*)
+make north-star-capture-key                   # Copy brain-capture API key into north-star namespace (Quick log)
 ```
 
 Get the cloudflared token from Cloudflare Zero Trust → Networks → Tunnels → Create tunnel → Cloudflared. Set the public hostname service to `http://open-webui.ollama.svc.cluster.local:8080`.

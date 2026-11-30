@@ -2,7 +2,8 @@
 // read from plan files that /north-star-sync copies into the second-brain vault.
 //
 // Env: VAULT_PATH (default /vault), PLAN_DIR (default north-star-plan, relative to the vault), PORT (default 8080),
-// NORTH_STAR_API_KEY (required for /api/*; without it every API request is rejected).
+// NORTH_STAR_API_KEY (required for /api/*; without it every API request is rejected),
+// NOTES_DIR (default north-star, relative to the vault), BRAIN_CAPTURE_URL, BRAIN_CAPTURE_API_KEY (Quick log).
 package main
 
 import (
@@ -33,9 +34,11 @@ type envelope struct {
 }
 
 type server struct {
-	planDir string
-	now     func() time.Time
-	apiKey  string
+	planDir  string
+	notesDir string
+	now      func() time.Time
+	apiKey   string
+	capture  captureClient
 }
 
 // loadPlans parses every *.md in the plan folder. Files that fail to parse are reported, not fatal.
@@ -135,6 +138,8 @@ func newMux(s *server) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /api/plans", s.requireKey(s.handlePlans))
 	mux.HandleFunc("GET /api/plans/{pillar}", s.requireKey(s.handlePlan))
+	mux.HandleFunc("GET /api/notes", s.requireKey(s.handleNotes))
+	mux.HandleFunc("POST /api/log", s.requireKey(s.handleLog))
 	static, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		log.Fatalf("embedded web files: %v", err)
@@ -158,6 +163,7 @@ func envOr(key, fallback string) string {
 func main() {
 	vault := envOr("VAULT_PATH", "/vault")
 	planDir := filepath.Join(vault, filepath.Clean("/"+envOr("PLAN_DIR", "north-star-plan")))
+	notesDir := filepath.Join(vault, filepath.Clean("/"+envOr("NOTES_DIR", captureFolder)))
 	if _, err := os.Stat(planDir); err != nil {
 		log.Printf("warning: plan folder %s not readable yet: %v", planDir, err)
 	}
@@ -165,10 +171,14 @@ func main() {
 	if apiKey == "" {
 		log.Printf("warning: NORTH_STAR_API_KEY not set — every API request will be rejected")
 	}
+	capture := newCaptureClient()
+	if capture.key == "" {
+		log.Printf("warning: BRAIN_CAPTURE_API_KEY not set — Quick log is off")
+	}
 	addr := ":" + envOr("PORT", "8080")
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           newMux(&server{planDir: planDir, now: time.Now, apiKey: apiKey}),
+		Handler:           newMux(&server{planDir: planDir, notesDir: notesDir, now: time.Now, apiKey: apiKey, capture: capture}),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      10 * time.Second,
 	}
