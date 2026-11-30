@@ -141,8 +141,14 @@
   // ---------- api key ----------
   function keyForm(message) {
     const input = el("input");
-    input.type = "password";
-    input.autocomplete = "current-password";
+    // Plain text field, not "password": stops the browser's password manager filling in or saving another value.
+    input.type = "text";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.className = "secret";
+    input.setAttribute("autocapitalize", "off");
+    input.setAttribute("data-1p-ignore", "");
+    input.setAttribute("data-lpignore", "true");
     input.placeholder = "API key";
     input.setAttribute("aria-label", "API key");
     const submit = el("button", null, "Unlock");
@@ -154,8 +160,15 @@
       message ? el("p", "small err", message) : null);
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const k = input.value.trim();
+      // Drop spaces, line breaks and invisible characters picked up while copying.
+      const k = input.value.replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, "");
       if (!k) { input.focus(); return; }
+      if (!/^[0-9a-f]{64}$/i.test(k)) {
+        form.querySelector(".err")?.remove();
+        form.append(el("p", "small err", `That doesn't look like the key: got ${k.length} characters, expected 64 letters a–f and digits.`));
+        input.focus();
+        return;
+      }
       setKey(k);
       load();
     });
