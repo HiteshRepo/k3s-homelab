@@ -25,7 +25,7 @@ import (
 var webFiles embed.FS
 
 // pillarOrder fixes the tab order; unknown pillars sort after these, alphabetically.
-var pillarOrder = map[string]int{"company": 0, "career": 1, "health": 2, "family": 3}
+var pillarOrder = map[string]int{"company": 0, "career": 1, "health": 2, "family": 3, "youtube": 4}
 
 type envelope struct {
 	Success bool        `json:"success"`

@@ -6,7 +6,7 @@
   const NEXT_COUNT = 5;
   const REFRESH_MS = 5 * 60 * 1000;
   const KEY_STORE = "north-star-api-key";
-  const NAMES = { company: "Company", career: "Career", health: "Health", family: "Family" };
+  const NAMES = { company: "Company", career: "Career", health: "Health", family: "Family", youtube: "YouTube" };
   const $ = (id) => document.getElementById(id);
   const view = $("view"), tabs = $("tabs"), status = $("status");
   let plans = [];

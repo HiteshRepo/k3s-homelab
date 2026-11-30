@@ -163,3 +163,16 @@ func TestPlansPutMainBeforeSideWithinPillar(t *testing.T) {
 		t.Errorf("pillar lookup should return the main plan, got %v", env.Data.(map[string]interface{})["file"])
 	}
 }
+
+func TestYouTubeTabComesAfterFamily(t *testing.T) {
+	yt := "## Metadata\n- **Pillar:** youtube\n\n## Plan\n### y1 · Setup\n- [ ] Pick posts\n"
+	h := testServer(t, map[string]string{"youtube.md": yt, "family.md": familyPlan, "aaa-other.md": "## Metadata\n- **Pillar:** other\n\n## Plan\n"})
+	_, env := get(t, h, "/api/plans")
+	order := []string{}
+	for _, p := range env.Data.([]interface{}) {
+		order = append(order, p.(map[string]interface{})["pillar"].(string))
+	}
+	if strings.Join(order, ",") != "family,youtube,other" {
+		t.Errorf("order = %v", order)
+	}
+}
