@@ -62,25 +62,8 @@
       el("p", "small muted", `${p.progress.reached} of ${p.progress.total} milestones reached`));
   }
 
-  // ---------- 2. milestones ----------
-  function milestoneDate(m) {
-    if (m.reached) return el("span", "date", "✓ " + fmtDate(m.reached));
-    if (!m.due) return el("span", "date", "");
-    const d = el("span", "date", (m.due.placeholder ? "≈ " : "") + m.due.label);
-    if (m.state === "current") d.append(" · " + timeLeft(m.due.daysLeft));
-    return d;
-  }
-  function milestonesCard(p) {
-    const marks = { reached: "✓", current: "●", upcoming: "○" };
-    const anyPlaceholder = p.milestones.some((m) => m.due && m.due.placeholder);
-    return el("section", "card",
-      el("div", "lbl", "Milestones"),
-      el("ol", "ms", p.milestones.map((m) => el("li", m.state + (m.gate ? " gate" : ""),
-        el("span", "mark", m.gate && m.state !== "reached" ? "⚑" : marks[m.state]),
-        el("span", "t", m.title),
-        milestoneDate(m)))),
-      anyPlaceholder ? el("p", "small muted", "≈ placeholder date, not settled yet") : null);
-  }
+  // ---------- 2. milestones (road.js) ----------
+  const road = window.NorthStarRoad({ el, fmtDate, timeLeft });
 
   // ---------- 3. now ----------
   function stepItem(s, isNext) {
@@ -144,7 +127,7 @@
     const p = plans.find((x) => x.pillar === active);
     renderTabs();
     if (!p) { view.replaceChildren(el("p", "empty", "No plans found yet. Run /north-star-sync on your Mac to copy them into the vault.")); return; }
-    view.replaceChildren(goalCard(p), milestonesCard(p), nowCard(p), quick.card(), quick.notesCard());
+    view.replaceChildren(goalCard(p), road.card(p), nowCard(p), quick.card(), quick.notesCard());
   }
   function select(pillar) {
     active = pillar;

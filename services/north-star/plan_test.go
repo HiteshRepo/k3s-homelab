@@ -165,3 +165,25 @@ func TestParseDue(t *testing.T) {
 		t.Error("want nil for unparseable date")
 	}
 }
+
+func TestMilestoneShortLabel(t *testing.T) {
+	cases := []struct{ head, title, short, due string }{
+		{"10 people with diabetes logging in it every week [10 users] (by 31 Jan 2027)", "10 people with diabetes logging in it every week", "10 users", "2027-01-31"},
+		{"Gate: 2× salary a month → leave job [2× salary] (by 2029, placeholder)", "Gate: 2× salary a month → leave job", "2× salary", "2029-12-31"},
+		{"Main bet chosen: ChronicLog [Bet] (reached 2026-11-29)", "Main bet chosen: ChronicLog", "Bet", ""},
+		{"Physique you're proud of [Physique]", "Physique you're proud of", "Physique", ""},
+		{"First paying user (by Mar 2027, placeholder)", "First paying user", "First paying user", "2027-03-31"},
+		{"Gate: HbA1c on target, 2 tests in a row", "Gate: HbA1c on target, 2 tests in a row", "HbA1c on target", ""},
+		{"₹100cr a year (by Dec 2035, placeholder)", "₹100cr a year", "₹100cr a year", "2035-12-31"},
+	}
+	for _, c := range cases {
+		m := newMilestone("c1", c.head)
+		due := ""
+		if m.Due != nil {
+			due = m.Due.Date
+		}
+		if m.Title != c.title || m.Short != c.short || due != c.due {
+			t.Errorf("%q → title %q short %q due %q", c.head, m.Title, m.Short, due)
+		}
+	}
+}

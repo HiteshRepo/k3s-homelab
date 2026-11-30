@@ -18,10 +18,12 @@ type Step struct {
 	Source string `json:"source,omitempty"`
 }
 
-// Milestone is a `### <id> · <title> (by …|reached …)` section with its steps.
+// Milestone is a `### <id> · <title> [short] (by …|reached …)` section with its steps.
+// The [short] label is optional; it names the milestone on the page's road strip.
 type Milestone struct {
 	ID      string `json:"id"`
 	Title   string `json:"title"`
+	Short   string `json:"short"`
 	Gate    bool   `json:"gate"`
 	Due     *Due   `json:"due,omitempty"`
 	Reached string `json:"reached,omitempty"`
@@ -46,6 +48,7 @@ var (
 	reMeta      = regexp.MustCompile(`(?m)^- \*\*(Pillar|Goal|Deadline):\*\*\s*(.+?)\s*$`)
 	reMsHead    = regexp.MustCompile(`^### ([a-z]\d+) · (.+?)\s*$`)
 	reMsSuffix  = regexp.MustCompile(`\s*\((by|reached) ([^)]+)\)$`)
+	reMsShort   = regexp.MustCompile(`\s*\[([^\]]+)\]$`)
 	reInboxHead = regexp.MustCompile(`^### Inbox\s*$`)
 	reStep      = regexp.MustCompile(`^- \[( |x|X)\] (.+?)(?: — (\d{4}-\d{2}-\d{2})(?: · (.+))?)?\s*$`)
 	reNonSlug   = regexp.MustCompile(`[^a-z0-9]+`)
@@ -152,7 +155,23 @@ func newMilestone(id, rest string) Milestone {
 			m.Due = parseDue(suf[2])
 		}
 	}
+	if sh := reMsShort.FindStringSubmatch(rest); sh != nil {
+		rest = strings.TrimSpace(rest[:len(rest)-len(sh[0])])
+		m.Short = strings.TrimSpace(sh[1])
+	}
 	m.Title = rest
 	m.Gate = strings.HasPrefix(rest, "Gate:")
+	if m.Short == "" {
+		m.Short = fallbackShort(rest)
+	}
 	return m
+}
+
+// fallbackShort labels a milestone that has no [short]: its first three words, without "Gate:".
+func fallbackShort(title string) string {
+	words := strings.Fields(strings.TrimSpace(strings.TrimPrefix(title, "Gate:")))
+	if len(words) > 3 {
+		words = words[:3]
+	}
+	return strings.TrimRight(strings.Join(words, " "), ",;:.")
 }
