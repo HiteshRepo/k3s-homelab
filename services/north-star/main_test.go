@@ -19,13 +19,24 @@ func testServer(t *testing.T, files map[string]string) http.Handler {
 		}
 	}
 	now := func() time.Time { return time.Date(2026, 11, 29, 21, 0, 0, 0, time.Local) }
-	return newMux(&server{planDir: dir, now: now})
+	return newMux(&server{planDir: dir, now: now, apiKey: testKey})
 }
+
+const testKey = "test-key"
 
 func get(t *testing.T, h http.Handler, path string) (*httptest.ResponseRecorder, envelope) {
 	t.Helper()
+	return getWithAuth(t, h, path, "Bearer "+testKey)
+}
+
+func getWithAuth(t *testing.T, h http.Handler, path, auth string) (*httptest.ResponseRecorder, envelope) {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	h.ServeHTTP(rec, req)
 	var env envelope
 	if rec.Header().Get("Content-Type") == "application/json; charset=utf-8" {
 		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
@@ -93,6 +104,32 @@ func TestRealPlanFilesParse(t *testing.T) {
 		p, err := ParsePlan(string(raw), name)
 		if err != nil || len(p.Milestones) == 0 || p.Goal == "" {
 			t.Errorf("%s: err %v, %d milestones, goal %q", name, err, len(p.Milestones), p.Goal)
+		}
+	}
+}
+
+func TestAPIRequiresKey(t *testing.T) {
+	h := testServer(t, map[string]string{"chroniclog.md": samplePlan})
+	for _, auth := range []string{"", "Bearer wrong", testKey, "Bearer "} {
+		for _, path := range []string{"/api/plans", "/api/plans/company"} {
+			rec, env := getWithAuth(t, h, path, auth)
+			if rec.Code != http.StatusUnauthorized || env.Success || env.Data != nil {
+				t.Errorf("%s with %q: status %d env %+v", path, auth, rec.Code, env)
+			}
+		}
+	}
+	for _, path := range []string{"/", "/healthz"} {
+		if rec, _ := getWithAuth(t, h, path, ""); rec.Code != http.StatusOK {
+			t.Errorf("%s without key: status %d", path, rec.Code)
+		}
+	}
+}
+
+func TestAPIRejectsEverythingWhenNoKeyConfigured(t *testing.T) {
+	h := newMux(&server{planDir: t.TempDir(), now: time.Now})
+	for _, auth := range []string{"", "Bearer "} {
+		if rec, _ := getWithAuth(t, h, "/api/plans", auth); rec.Code != http.StatusUnauthorized {
+			t.Errorf("auth %q: status %d", auth, rec.Code)
 		}
 	}
 }

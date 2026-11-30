@@ -33,6 +33,7 @@ make cloudflared-secret TUNNEL_TOKEN=<token>  # Create the Cloudflare Tunnel tok
 make litellm-secret OPENAI_API_KEY=sk-... ANTHROPIC_API_KEY=sk-ant-...  # Create LiteLLM API key secrets
 make brain-capture-secret          # Create the brain-capture API key secret (auto-generated)
 make brain-capture-litellm-key     # Copy LiteLLM master key into brain-capture namespace
+make north-star-secret             # Create the north-star API key secret (auto-generated)
 ```
 
 For ad-hoc operations not covered by the Makefile:
@@ -133,7 +134,7 @@ Service URLs (add all to `/etc/hosts` pointing at `192.168.1.200`):
 | brain-capture | `https://brain.lab.hiteshp.in` · `https://brain.hiteshpattanayak.com` | API key from `make brain-capture-secret` |
 | Syncthing | `https://syncthing.lab.hiteshp.in` | — |
 | Study Queue | `https://study.lab.hiteshp.in` · `https://study.hiteshpattanayak.com` | no auth |
-| North Star | `https://north-star.lab.hiteshp.in` · `https://north-star.hiteshpattanayak.com` | Cloudflare Access (email login) on the public hostname — the page shows health data; read-only view of `<vault>/north-star-plan/` |
+| North Star | `https://north-star.lab.hiteshp.in` · `https://north-star.hiteshpattanayak.com` | API key (`Authorization: Bearer`, secret `north-star-keys`) on `/api/*`; the page asks for it once per browser. Read-only view of `<vault>/north-star-plan/` |
 
 **Secrets that must be created manually** before ArgoCD deploys the respective app (cannot be stored in Git):
 
@@ -145,6 +146,7 @@ make brain-capture-secret                     # brain-capture API key (auto-gene
 make brain-capture-litellm-key                # Copy LiteLLM master key into brain-capture namespace
 make study-secret                             # study API key (auto-generated, protects write endpoints)
 make study-litellm-key                        # Copy LiteLLM master key into study namespace
+make north-star-secret                        # north-star API key (auto-generated, protects /api/*)
 ```
 
 Get the cloudflared token from Cloudflare Zero Trust → Networks → Tunnels → Create tunnel → Cloudflared. Set the public hostname service to `http://open-webui.ollama.svc.cluster.local:8080`.
@@ -153,7 +155,7 @@ The brain-capture tunnel route (`brain.hiteshpattanayak.com`) points to `http://
 
 The study queue tunnel route (`study.hiteshpattanayak.com`) points to `http://study.study.svc.cluster.local:8080` — add this in Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Public Hostnames.
 
-The North Star tunnel route (`north-star.hiteshpattanayak.com`) points to `http://north-star.north-star.svc.cluster.local:8080`. The service has no login of its own and shows health data, so keep a Cloudflare Access application (Zero Trust → Access → Applications, allow only your email) in front of this hostname.
+The North Star tunnel route (`north-star.hiteshpattanayak.com`) points to `http://north-star.north-star.svc.cluster.local:8080`. The plan data is behind the north-star API key (`make north-star-secret`); without the secret the pod does not start (missing secretKeyRef), and with an empty key it rejects every API request.
 
 See [SECOND-BRAIN.md](services/brain-capture/SECOND-BRAIN.md) for full documentation of the second brain system.
 

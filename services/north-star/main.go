@@ -1,10 +1,12 @@
 // north-star serves the North Star page: each pillar's goal, milestones and current steps,
 // read from plan files that /north-star-sync copies into the second-brain vault.
 //
-// Env: VAULT_PATH (default /vault), PLAN_DIR (default north-star-plan, relative to the vault), PORT (default 8080).
+// Env: VAULT_PATH (default /vault), PLAN_DIR (default north-star-plan, relative to the vault), PORT (default 8080),
+// NORTH_STAR_API_KEY (required for /api/*; without it every API request is rejected).
 package main
 
 import (
+	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"io/fs"
@@ -33,6 +35,7 @@ type envelope struct {
 type server struct {
 	planDir string
 	now     func() time.Time
+	apiKey  string
 }
 
 // loadPlans parses every *.md in the plan folder. Files that fail to parse are reported, not fatal.
@@ -104,6 +107,18 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusNotFound, envelope{Error: "No plan for that pillar."})
 }
 
+// requireKey allows a request only with "Authorization: Bearer <apiKey>". An empty apiKey rejects everything.
+func (s *server) requireKey(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || s.apiKey == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.apiKey)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, envelope{Error: "API key missing or wrong."})
+			return
+		}
+		next(w, r)
+	}
+}
+
 // securityHeaders keeps the page self-contained: no third-party scripts, styles or frames.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -118,8 +133,8 @@ func securityHeaders(next http.Handler) http.Handler {
 func newMux(s *server) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
-	mux.HandleFunc("GET /api/plans", s.handlePlans)
-	mux.HandleFunc("GET /api/plans/{pillar}", s.handlePlan)
+	mux.HandleFunc("GET /api/plans", s.requireKey(s.handlePlans))
+	mux.HandleFunc("GET /api/plans/{pillar}", s.requireKey(s.handlePlan))
 	static, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		log.Fatalf("embedded web files: %v", err)
@@ -141,10 +156,14 @@ func main() {
 	if _, err := os.Stat(planDir); err != nil {
 		log.Printf("warning: plan folder %s not readable yet: %v", planDir, err)
 	}
+	apiKey := strings.TrimSpace(os.Getenv("NORTH_STAR_API_KEY"))
+	if apiKey == "" {
+		log.Printf("warning: NORTH_STAR_API_KEY not set — every API request will be rejected")
+	}
 	addr := ":" + envOr("PORT", "8080")
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           newMux(&server{planDir: planDir, now: time.Now}),
+		Handler:           newMux(&server{planDir: planDir, now: time.Now, apiKey: apiKey}),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      10 * time.Second,
 	}

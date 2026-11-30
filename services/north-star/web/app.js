@@ -4,11 +4,17 @@
   "use strict";
   const NEXT_COUNT = 5;
   const REFRESH_MS = 5 * 60 * 1000;
+  const KEY_STORE = "north-star-api-key";
   const NAMES = { company: "Company", career: "Career", health: "Health", family: "Family" };
   const $ = (id) => document.getElementById(id);
   const view = $("view"), tabs = $("tabs"), status = $("status");
   let plans = [];
   let active = (location.hash || "").slice(1);
+
+  // The API key lives only in this browser. Storage can be blocked (private mode), so fall back to memory.
+  let memKey = "";
+  function getKey() { try { return localStorage.getItem(KEY_STORE) || memKey; } catch (_) { return memKey; } }
+  function setKey(k) { memKey = k; try { k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE); } catch (_) { /* memory only */ } }
 
   function el(tag, cls, ...kids) {
     const e = document.createElement(tag);
@@ -132,9 +138,47 @@
     render();
   }
 
+  // ---------- api key ----------
+  function keyForm(message) {
+    const input = el("input");
+    input.type = "password";
+    input.autocomplete = "current-password";
+    input.placeholder = "API key";
+    input.setAttribute("aria-label", "API key");
+    const submit = el("button", null, "Unlock");
+    submit.type = "submit";
+    const form = el("form", "card key",
+      el("div", "lbl", "API key needed"),
+      el("p", "small muted", "Paste the key from make north-star-secret. It's kept in this browser only."),
+      el("div", "row", input, submit),
+      message ? el("p", "small err", message) : null);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const k = input.value.trim();
+      if (!k) { input.focus(); return; }
+      setKey(k);
+      load();
+    });
+    return form;
+  }
+  function askForKey(message) {
+    plans = [];
+    tabs.replaceChildren();
+    view.replaceChildren(keyForm(message));
+    status.textContent = "";
+    status.classList.remove("err");
+    forget.hidden = true;
+    const input = view.querySelector("input");
+    if (input) input.focus();
+  }
+
   async function load() {
+    const key = getKey();
+    if (!key) { askForKey(""); return; }
     try {
-      const res = await fetch("api/plans", { cache: "no-store" });
+      const res = await fetch("api/plans", { cache: "no-store", headers: { Authorization: "Bearer " + key } });
+      if (res.status === 401) { setKey(""); askForKey("That key didn't work. Check it and try again."); return; }
+      forget.hidden = false;
       const body = await res.json();
       if (!res.ok || !body.success) throw new Error(body.error || "HTTP " + res.status);
       plans = body.data || [];
@@ -150,8 +194,10 @@
     }
   }
 
+  const forget = $("forget");
+  forget.addEventListener("click", () => { setKey(""); askForKey(""); });
   $("refresh").addEventListener("click", load);
   window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h && h !== active) select(h); });
-  setInterval(load, REFRESH_MS);
+  setInterval(() => { if (getKey()) load(); }, REFRESH_MS);
   load();
 })();

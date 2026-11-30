@@ -116,6 +116,18 @@ brain-capture-secret: ## Create the brain-capture API key secret (auto-generated
 	  echo "Save this — it won't be shown again."; \
 	}
 
+.PHONY: north-star-secret
+north-star-secret: ## Create the north-star API key secret (auto-generated, protects /api/*)
+	@kubectl get secret north-star-keys -n north-star >/dev/null 2>&1 && echo "north-star-keys secret already exists" || { \
+	  API_KEY=$$(openssl rand -hex 32); \
+	  kubectl create namespace north-star --dry-run=client -o yaml | kubectl apply -f -; \
+	  kubectl create secret generic north-star-keys \
+	    --namespace north-star \
+	    --from-literal=api-key=$$API_KEY; \
+	  echo "API key: $$API_KEY"; \
+	  echo "Save this — it won't be shown again."; \
+	}
+
 # ─── Cloudflare Tunnel ────────────────────────────────────────────────────────
 
 TUNNEL_TOKEN ?= ""
