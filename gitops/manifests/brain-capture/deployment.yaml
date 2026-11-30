@@ -21,7 +21,7 @@ spec:
             - name: VAULT_PATH
               value: /vault
             - name: CAPTURE_FOLDERS
-              value: north-star
+              value: north-star,family,journal
             - name: TZ
               value: Asia/Kolkata
             - name: PORT

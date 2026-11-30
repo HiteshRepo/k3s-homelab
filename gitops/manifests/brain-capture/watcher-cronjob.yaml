@@ -93,7 +93,7 @@ spec:
                 - name: VAULT_PATH
                   value: /vault
                 - name: CAPTURE_FOLDERS
-                  value: north-star
+                  value: north-star,family,journal
                 - name: WHISPER_URL
                   value: http://whisper.whisper.svc.cluster.local:9000
                 - name: TZ

@@ -89,7 +89,19 @@ Captures can skip the `drafts/` inbox and land in a whitelisted folder. The whit
 
 An unknown folder returns `400` from the API; an unknown `@folder` in an audio filename falls back to `drafts/`.
 
+Allowed folders (`CAPTURE_FOLDERS`, 30 Nov 2026): `north-star,family,journal`.
+
+| Folder | For | Who reads it |
+|---|---|---|
+| `north-star/` | Progress on the North Star plans | The North Star page and `/north-star-sync` |
+| `family/` | Family memories: eat-outs, outings, hobby sessions, with an Immich photo link | `/north-star-sync` counts them as Family habit reps |
+| `journal/` | Private thoughts (the relationship, an incident) | **Homelab LLMs only.** Never the North Star page, the sync or Claude. Titles come from the local Ollama model through LiteLLM, so nothing leaves the network |
+
+For family memories, tag the kind: `"tags": ["eat-out"]`, `["outing"]`, `["hobby-together"]` or `["hobby-mine"]`.
+
 Text captures may also send `"tags": ["health"]` (up to 5; lowercase letters, digits and dashes). They are added after the folder tag: `tags: [capture, north-star, health]`. The North Star page's Quick log uses this for the pillar.
+
+**iOS Shortcuts for family and journal**: duplicate **Goal Log** / **Goal Voice** as **Family Memory** (folder `family`; ask for the kind and add it as `tags`) and **Journal** / **Journal Voice** (folder `journal`).
 
 **iOS Shortcuts for the goal log** — duplicate the two shortcuts above as **Goal Log** and **Goal Voice**, and add the `folder` key (`north-star`) to the JSON / form body. The north-star repo's `/north-star-sync` skill reads `vault/north-star/`, works out the day's progress with AI, and updates the North Star tracker.
 
