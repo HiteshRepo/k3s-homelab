@@ -6,11 +6,12 @@
   const NEXT_COUNT = 5;
   const REFRESH_MS = 5 * 60 * 1000;
   const KEY_STORE = "north-star-api-key";
-  const NAMES = { company: "Company", career: "Career", health: "Health", family: "Family", youtube: "YouTube" };
+  const NAMES = { company: "Company", career: "Career", health: "Health", family: "Family", youtube: "YouTube", trading: "Trading" };
+  const OVERVIEW = "overview";
   const $ = (id) => document.getElementById(id);
   const view = $("view"), tabs = $("tabs"), status = $("status");
   let plans = [];
-  let active = (location.hash || "").slice(1);
+  let active = (location.hash || "").slice(1) || OVERVIEW;
 
   // The API key lives only in this browser. Storage can be blocked (private mode), so fall back to memory.
   let memKey = "";
@@ -144,8 +145,8 @@
 
   // ---------- shell ----------
   function renderTabs() {
-    tabs.replaceChildren(...pillarIds().map((id) => {
-      const b = el("button", null, nameOf(id));
+    tabs.replaceChildren(...[OVERVIEW, ...pillarIds()].map((id) => {
+      const b = el("button", null, id === OVERVIEW ? "Overview" : nameOf(id));
       b.type = "button";
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(id === active));
@@ -154,8 +155,12 @@
     }));
   }
   function render() {
-    const p = mainOf(active);
     renderTabs();
+    if (active === OVERVIEW) {
+      view.replaceChildren(...(plans.length ? overview.cards(plans) : [el("p", "empty", "No plans found yet. Run /north-star-push on your Mac to copy them into the vault.")]), quick.card(), quick.notesCard());
+      return;
+    }
+    const p = mainOf(active);
     if (!p) { view.replaceChildren(el("p", "empty", "No plans found yet. Run /north-star-push on your Mac to copy them into the vault.")); return; }
     const sides = sidesOf(active, p);
     view.replaceChildren(goalCard(p, sides.length > 0), road.card(p), nowCard(p), ...sides.map(sideCard), quick.card(), quick.notesCard());
@@ -164,6 +169,7 @@
     active = pillar;
     try { history.replaceState(null, "", "#" + pillar); } catch (_) { /* hash is optional */ }
     render();
+    window.scrollTo(0, 0);
   }
 
   // ---------- api key ----------
@@ -223,7 +229,7 @@
       const body = await res.json();
       if (!res.ok || !body.success) throw new Error(body.error || "HTTP " + res.status);
       plans = body.data || [];
-      if (!plans.some((p) => p.pillar === active)) active = plans.length ? plans[0].pillar : "";
+      if (active !== OVERVIEW && !plans.some((p) => p.pillar === active)) active = OVERVIEW;
       render();
       quick.loadNotes();
       const skipped = (body.skipped || []).length ? ` · couldn't read ${body.skipped.join(", ")}` : "";
@@ -236,10 +242,11 @@
     }
   }
 
+  const overview = window.NorthStarOverview.create({ el, rich, nameOf, timeLeft, select });
   const quick = window.NorthStarQuickLog({
     el, api, nameOf,
     pillars: () => pillarIds().map((id) => ({ id, name: nameOf(id) })),
-    activePillar: () => active,
+    activePillar: () => (active === OVERVIEW ? "" : active),
   });
   const forget = $("forget");
   forget.addEventListener("click", () => { setKey(""); askForKey(""); });

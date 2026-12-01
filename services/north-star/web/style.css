@@ -106,3 +106,45 @@ ol.road .stop[aria-pressed="true"]{background:var(--accent-soft)}
 .card.side ol.road .current .dot{width:14px;height:14px;margin:2px 0;box-shadow:0 0 0 3px var(--accent-soft)}
 details.more summary{cursor:pointer;color:var(--muted);font-size:13px;padding:4px 0}
 ol.steps code{font:12.5px var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+/* overview */
+ol.due-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+ol.due-list .due{all:unset;box-sizing:border-box;width:100%;display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:8px;background:var(--bg);cursor:pointer;font-size:12px;color:var(--muted)}
+ol.due-list .due strong{font-size:13px;color:var(--fg);font-weight:600}
+ol.due-list .due .when{font:11px var(--mono)}
+ol.due-list .due.warn{background:var(--warn-soft)}ol.due-list .due.warn .when{color:var(--warn)}
+ol.due-list .due.bad{background:var(--bad-soft)}ol.due-list .due.bad .when{color:var(--bad)}
+ol.due-list .due:hover{outline:1px solid var(--accent)}
+.ov-group{border-top:1px solid var(--line);padding:4px 0}
+.ov-group:first-of-type{border-top:0}
+.ov-pillar,.ov-row{all:unset;box-sizing:border-box;width:100%;cursor:pointer;border-radius:8px}
+.ov-pillar{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:8px 6px 2px}
+.ov-pillar .t{font-weight:600;font-size:15px}
+.ov-pillar .goal{font-size:12px;color:var(--muted)}
+.ov-row{display:grid;grid-template-columns:minmax(0,11rem) minmax(0,7rem) minmax(0,1fr) 4.5rem;gap:10px;align-items:center;padding:8px 6px;font-size:13px}
+.ov-row:hover,.ov-pillar:hover{background:var(--bg)}
+.ov-row:focus-visible,.ov-pillar:focus-visible,ol.due-list .due:focus-visible{outline:2px solid var(--accent)}
+.ov-row .nm{display:flex;flex-direction:column;min-width:0}
+.ov-row .nm .t{font-weight:600}
+.ov-row .nm small{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-row.kid .nm{padding-left:18px;position:relative}
+.ov-row.kid .nm::before{content:"";position:absolute;left:6px;top:-4px;height:14px;width:7px;border-left:1px solid var(--line);border-bottom:1px solid var(--line)}
+.ov-row .role{font-size:10px;font-weight:400;padding:1px 6px;border-radius:999px;background:var(--bg);color:var(--muted);margin-left:6px;white-space:nowrap}
+.ov-row .role.main{background:var(--accent-soft);color:var(--accent)}
+.ov-row .ms{font-size:12px;display:flex;flex-direction:column}
+.ov-row .ms .n{font:11px var(--mono);color:var(--muted)}
+.ov-row.warn .ms .n{color:var(--warn)}.ov-row.bad .ms .n{color:var(--bad)}
+.ov-row .nx{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-row .nx::before{content:"→ ";color:var(--accent)}
+.ov-row .nx code{font:12px var(--mono)}
+.ov-row .pg{display:flex;flex-direction:column;gap:3px}
+.ov-row .pg .bar{height:5px}
+.ov-row .pc{font:11px var(--mono);color:var(--muted);text-align:right}
+@media (max-width:560px){
+  .ov-row{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
+  .ov-row .ms{align-items:flex-end}
+  .ov-row .nx{grid-column:1 / -1;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .ov-row .pg{display:none}
+  ol.due-list{grid-template-columns:1fr}
+  ol.due-list .due{flex-direction:row;align-items:baseline;gap:8px}
+  ol.due-list .due .when{margin-left:auto}
+}
