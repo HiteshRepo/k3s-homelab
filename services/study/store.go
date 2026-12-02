@@ -144,7 +144,14 @@ func (s *store) migrateTopicsSchema() error {
 		return err
 	}
 
-	// Existing install: recreate preserving data
+	// Existing install: recreate preserving data.
+	// FK enforcement must be disabled outside the transaction (SQLite ignores
+	// PRAGMA foreign_keys changes made inside a transaction).
+	if _, err := s.db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+		return fmt.Errorf("disable fk: %w", err)
+	}
+	defer s.db.Exec(`PRAGMA foreign_keys = ON`) //nolint:errcheck
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
