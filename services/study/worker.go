@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	modelFree = "qwen2.5:7b"
+	modelFree = "ollama/qwen2.5:3b"
 	modelPaid = "claude-sonnet-4-5"
 
 	promptShared = `You are a technical educator. Write a primer on the given topic.
