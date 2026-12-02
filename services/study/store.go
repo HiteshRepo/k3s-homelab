@@ -159,6 +159,15 @@ func (s *store) createDoc(topicID, content, model string) error {
 	return err
 }
 
+func (s *store) deleteTopic(id string) error {
+	_, err := s.db.Exec(`DELETE FROM docs WHERE topic_id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete docs: %w", err)
+	}
+	_, err = s.db.Exec(`DELETE FROM topics WHERE id = ?`, id)
+	return err
+}
+
 func (s *store) latestDoc(topicID string) (Doc, error) {
 	row := s.db.QueryRow(
 		`SELECT id, topic_id, content, model_used, generated_at FROM docs WHERE topic_id = ? ORDER BY generated_at DESC LIMIT 1`,

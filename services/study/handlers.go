@@ -78,6 +78,8 @@ func (h *handler) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/topics/{id}", h.handleTopicGet)
 	mux.HandleFunc("POST /api/topics/{id}/regenerate", h.requireKey(h.handleRegenerate))
 	mux.HandleFunc("POST /api/topics/{id}/archive", h.requireKey(h.handleArchive))
+	mux.HandleFunc("DELETE /api/topics/{id}", h.requireKey(h.handleDelete))
+	mux.HandleFunc("POST /topics/{id}/delete", h.requireKey(h.handleDeleteForm))
 }
 
 // handleIndex renders the main topic list page.
@@ -205,6 +207,24 @@ func (h *handler) handleArchive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "topic must be in ready state to archive", http.StatusConflict)
 		return
 	} else if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (h *handler) handleDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := h.store.deleteTopic(id); err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *handler) handleDeleteForm(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := h.store.deleteTopic(id); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -464,6 +484,10 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
       <input type="hidden" name="api_key" class="page-api-key">
       <button class="btn btn-ghost" type="submit">Archive</button>
     </form>
+    <form method="POST" action="/topics/{{.Topic.ID}}/delete" onsubmit="return confirm('Delete this topic and its docs?')">
+      <input type="hidden" name="api_key" class="page-api-key">
+      <button class="btn btn-ghost" type="submit" style="color:#ef4444">Delete</button>
+    </form>
   </div>
 <script>
 (function(){
@@ -476,6 +500,10 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
   <div class="doc">{{.HTML}}</div>
   <div class="actions">
     <span class="badge archived" style="padding:.4rem .75rem">Archived</span>
+    <form method="POST" action="/topics/{{.Topic.ID}}/delete" onsubmit="return confirm('Delete this topic and its docs?')">
+      <input type="hidden" name="api_key" class="page-api-key">
+      <button class="btn btn-ghost" type="submit" style="color:#ef4444">Delete</button>
+    </form>
   </div>
 
   {{else}}
@@ -483,6 +511,12 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
     <div class="spinner"></div>
     <div class="label">{{if eq .Topic.Status "generating"}}Generating your doc…{{else}}Queued for generation…{{end}}</div>
     <p style="font-size:.85rem;color:#555">This page refreshes automatically.</p>
+  </div>
+  <div class="actions" style="margin-top:1rem">
+    <form method="POST" action="/topics/{{.Topic.ID}}/delete" onsubmit="return confirm('Delete this topic?')">
+      <input type="hidden" name="api_key" class="page-api-key">
+      <button class="btn btn-ghost" type="submit" style="color:#ef4444">Delete</button>
+    </form>
   </div>
   <meta http-equiv="refresh" content="8">
   {{end}}
