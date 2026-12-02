@@ -35,8 +35,10 @@ type handler struct {
 
 func newHandler(s *store, w *worker, apiKey string) *handler {
 	funcs := template.FuncMap{
-		"timeAgo": timeAgo,
-		"upper":   strings.ToUpper,
+		"timeAgo":       timeAgo,
+		"upper":         strings.ToUpper,
+		"not":           func(b bool) bool { return !b },
+		"renderComment": renderMarkdown,
 	}
 	tmpl := template.Must(template.New("").Funcs(funcs).Parse(indexTmpl + topicTmpl))
 	return &handler{store: s, w: w, tmpl: tmpl, apiKey: apiKey}
@@ -78,24 +80,30 @@ func (h *handler) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/topics/{id}", h.handleTopicGet)
 	mux.HandleFunc("POST /api/topics/{id}/regenerate", h.requireKey(h.handleRegenerate))
 	mux.HandleFunc("POST /api/topics/{id}/archive", h.requireKey(h.handleArchive))
+	mux.HandleFunc("POST /api/topics/{id}/retry", h.requireKey(h.handleRetry))
 	mux.HandleFunc("DELETE /api/topics/{id}", h.requireKey(h.handleDelete))
 	mux.HandleFunc("POST /topics/{id}/delete", h.requireKey(h.handleDeleteForm))
+	mux.HandleFunc("POST /api/topics/{id}/comments", h.requireKey(h.handleCreateComment))
+	mux.HandleFunc("POST /topics/{id}/comments", h.requireKey(h.handleCommentForm))
 }
 
 // handleIndex renders the main topic list page.
 func (h *handler) handleIndex(w http.ResponseWriter, r *http.Request) {
-	ready, _ := h.store.listByStatus(StatusReady)
-	generating, _ := h.store.listByStatus(StatusGenerating)
-	queued, _ := h.store.listByStatus(StatusQueued)
-	archived, _ := h.store.listByStatus(StatusArchived)
-
 	type data struct {
 		Ready      []Topic
 		Generating []Topic
+		Decomposed []Topic
 		Queued     []Topic
+		Failed     []Topic
 		Archived   []Topic
 	}
-	h.render(w, "index", data{ready, generating, queued, archived})
+	ready, _ := h.store.listByStatus(StatusReady)
+	generating, _ := h.store.listByStatus(StatusGenerating)
+	decomposed, _ := h.store.listByStatus(StatusDecomposed)
+	queued, _ := h.store.listByStatus(StatusQueued)
+	failed, _ := h.store.listByStatus(StatusFailed)
+	archived, _ := h.store.listByStatus(StatusArchived)
+	h.render(w, "index", data{ready, generating, decomposed, queued, failed, archived})
 }
 
 // handleCreateTopic accepts JSON POST: {"title":"...", "tier":"free|paid"}.
@@ -157,11 +165,15 @@ func (h *handler) handleTopicView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type data struct {
-		Topic Topic
-		HTML  template.HTML
-		Model string
+		Topic    Topic
+		HTML     template.HTML
+		Model    string
+		Children []Topic
+		Comments []Comment
 	}
 	d := data{Topic: t}
+
+	d.Children, _ = h.store.listChildren(id)
 
 	if t.Status == StatusReady || t.Status == StatusArchived {
 		doc, err := h.store.latestDoc(id)
@@ -169,6 +181,7 @@ func (h *handler) handleTopicView(w http.ResponseWriter, r *http.Request) {
 			d.HTML = renderMarkdown(doc.Content)
 			d.Model = doc.ModelUsed
 		}
+		d.Comments, _ = h.store.listComments(id)
 	}
 	h.render(w, "topic", d)
 }
@@ -200,13 +213,29 @@ func (h *handler) handleRegenerate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/topics/"+id, http.StatusSeeOther)
 }
 
-// handleArchive marks a topic as done.
+// handleArchive marks a topic as archived and moves the vault file.
 func (h *handler) handleArchive(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	t, err := h.store.getTopic(id)
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	if err := h.store.archiveTopic(id); err == errNotReady {
 		http.Error(w, "topic must be in ready state to archive", http.StatusConflict)
 		return
 	} else if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	h.w.archiveVault(t.Title)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// handleRetry resets a failed topic so it will be retried.
+func (h *handler) handleRetry(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := h.store.retryTopic(id); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -229,6 +258,45 @@ func (h *handler) handleDeleteForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// handleCreateComment accepts JSON POST: {"question":"..."}.
+func (h *handler) handleCreateComment(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Question string `json:"question"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.Question) == "" {
+		http.Error(w, "question is required", http.StatusBadRequest)
+		return
+	}
+	c, err := h.store.createComment(id, strings.TrimSpace(req.Question))
+	if err != nil {
+		log.Printf("createComment: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(map[string]string{"id": c.ID, "status": string(c.Status)}) //nolint:errcheck
+}
+
+// handleCommentForm handles the web form submission and redirects back to the topic.
+func (h *handler) handleCommentForm(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	question := strings.TrimSpace(r.FormValue("question"))
+	if question == "" {
+		http.Redirect(w, r, "/topics/"+id, http.StatusSeeOther)
+		return
+	}
+	if _, err := h.store.createComment(id, question); err != nil {
+		log.Printf("createComment via form: %v", err)
+	}
+	http.Redirect(w, r, "/topics/"+id, http.StatusSeeOther)
 }
 
 func (h *handler) render(w http.ResponseWriter, name string, data any) {
@@ -301,6 +369,7 @@ h1{font-size:1.5rem;font-weight:700;color:#fff;margin-bottom:1.25rem}
 .btn-primary{background:#3b82f6;color:#fff}.btn-primary:hover{background:#2563eb}
 .btn-sm{padding:.3rem .7rem;font-size:.8rem}
 .btn-ghost{background:#1f1f1f;color:#ccc;border:1px solid #333}.btn-ghost:hover{background:#2a2a2a}
+.btn-danger{background:transparent;color:#ef4444;border:1px solid #3f1515;font-size:.8rem;padding:.25rem .6rem}.btn-danger:hover{background:#3f1515}
 main{max-width:720px;margin:0 auto}
 .section{margin-bottom:1.5rem}
 .section-title{font-size:.7rem;font-weight:700;letter-spacing:.1em;color:#666;text-transform:uppercase;padding:.5rem 0;border-bottom:1px solid #1f1f1f;margin-bottom:.5rem}
@@ -311,7 +380,8 @@ main{max-width:720px;margin:0 auto}
 .badge{font-size:.7rem;padding:.2rem .5rem;border-radius:4px;font-weight:600;text-transform:uppercase}
 .badge.free{background:#14532d;color:#4ade80}.badge.paid{background:#1e1b4b;color:#a5b4fc}
 .badge.ready{background:#14532d;color:#4ade80}.badge.generating{background:#78350f;color:#fcd34d}
-.badge.queued{background:#1f2937;color:#9ca3af}.badge.archived{background:#1f1f1f;color:#6b7280}
+.badge.decomposed{background:#1e3a5f;color:#93c5fd}.badge.queued{background:#1f2937;color:#9ca3af}
+.badge.archived{background:#1f1f1f;color:#6b7280}.badge.failed{background:#3f1515;color:#fca5a5}
 .time{font-size:.8rem;color:#555}
 details>summary{list-style:none;cursor:pointer}.details>summary::-webkit-details-marker{display:none}
 .spinner{display:inline-block;width:.8rem;height:.8rem;border:2px solid #555;border-top-color:#fcd34d;border-radius:50%;animation:spin 1s linear infinite;margin-right:.4rem}
@@ -378,6 +448,19 @@ function saveKey(){
   </div>
   {{end}}
 
+  {{if .Decomposed}}
+  <div class="section">
+    <div class="section-title">Building prerequisites <span>({{len .Decomposed}})</span></div>
+    {{range .Decomposed}}
+    <a class="topic-row" href="/topics/{{.ID}}">
+      <span class="spinner" style="border-top-color:#93c5fd"></span>
+      <span class="topic-title">{{.Title}}</span>
+      <span class="badge decomposed">decomposed</span>
+    </a>
+    {{end}}
+  </div>
+  {{end}}
+
   {{if .Queued}}
   <div class="section">
     <div class="section-title">Queued <span>({{len .Queued}})</span></div>
@@ -386,6 +469,22 @@ function saveKey(){
       <span class="topic-title">{{.Title}}</span>
       <span class="badge {{.Tier}}">{{.Tier}}</span>
       <span class="time">{{timeAgo .CreatedAt}}</span>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+
+  {{if .Failed}}
+  <div class="section">
+    <div class="section-title">Failed <span>({{len .Failed}})</span></div>
+    {{range .Failed}}
+    <div class="topic-row">
+      <span class="topic-title" style="color:#fca5a5">{{.Title}}</span>
+      <span class="badge failed">failed</span>
+      <form method="POST" action="/api/topics/{{.ID}}/retry" style="display:inline">
+        <input type="hidden" name="api_key" class="idx-api-key">
+        <button class="btn-danger" type="submit">Retry</button>
+      </form>
     </div>
     {{end}}
   </div>
@@ -404,13 +503,20 @@ function saveKey(){
   </details>
   {{end}}
 
-  {{if and (not .Ready) (not .Generating) (not .Queued) (not .Archived)}}
+  {{if and (not .Ready) (not .Generating) (not .Decomposed) (not .Queued) (not .Failed) (not .Archived)}}
   <p style="color:#555;text-align:center;padding:3rem 0">No topics yet. Add your first one above.</p>
   {{end}}
 </main>
 
-{{if .Generating}}
-<script>setTimeout(()=>location.reload(),8000)</script>
+<script>
+(function(){
+  var k=''; try{k=localStorage.getItem('study_api_key')||'';}catch(e){}
+  document.querySelectorAll('.idx-api-key').forEach(function(el){el.value=k;});
+})();
+</script>
+
+{{if or .Generating .Decomposed .Queued}}
+<script>setTimeout(()=>location.reload(),15000)</script>
 {{end}}
 </body>
 </html>{{end}}`
@@ -434,7 +540,8 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
 .badge{font-size:.7rem;padding:.2rem .5rem;border-radius:4px;font-weight:600;text-transform:uppercase}
 .badge.free{background:#14532d;color:#4ade80}.badge.paid{background:#1e1b4b;color:#a5b4fc}
 .badge.ready{background:#14532d;color:#4ade80}.badge.generating{background:#78350f;color:#fcd34d}
-.badge.queued{background:#1f2937;color:#9ca3af}.badge.archived{background:#1f1f1f;color:#6b7280}
+.badge.decomposed{background:#1e3a5f;color:#93c5fd}.badge.queued{background:#1f2937;color:#9ca3af}
+.badge.archived{background:#1f1f1f;color:#6b7280}.badge.failed{background:#3f1515;color:#fca5a5}
 .model{font-size:.75rem;color:#555}
 .doc{line-height:1.7;font-size:.97rem}
 .doc h1,.doc h2,.doc h3{color:#fff;margin:1.5rem 0 .5rem}
@@ -452,6 +559,11 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
 .doc th,.doc td{border:1px solid #2a2a2a;padding:.5rem .75rem;text-align:left;color:#ccc}
 .doc th{background:#1a1a1a;color:#e0e0e0}
 .doc a{color:#3b82f6}
+.prereqs{margin-bottom:1.5rem;padding:.75rem 1rem;background:#111;border:1px solid #1f1f1f;border-radius:8px}
+.prereqs-title{font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#555;margin-bottom:.5rem}
+.prereq-pill{display:inline-block;padding:.2rem .6rem;background:#1a1a1a;border:1px solid #2a2a2a;border-radius:4px;font-size:.82rem;color:#93c5fd;text-decoration:none;margin:.2rem .2rem .2rem 0}
+.prereq-pill:hover{background:#1e3a5f}
+.prereq-pill.ready{color:#4ade80}.prereq-pill.queued,.prereq-pill.generating,.prereq-pill.decomposed{color:#9ca3af}
 .actions{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:2rem;padding-top:1.5rem;border-top:1px solid #1f1f1f}
 .btn{padding:.5rem 1rem;border:none;border-radius:6px;cursor:pointer;font-size:.9rem;font-weight:600}
 .btn-primary{background:#3b82f6;color:#fff}.btn-primary:hover{background:#2563eb}
@@ -460,6 +572,18 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
 .status-box .label{font-size:1.1rem;margin-bottom:.5rem;color:#ccc}
 .spinner{display:inline-block;width:1.5rem;height:1.5rem;border:3px solid #333;border-top-color:#fcd34d;border-radius:50%;animation:spin 1s linear infinite;margin-bottom:1rem}
 @keyframes spin{to{transform:rotate(360deg)}}
+.qa-section{margin-top:2.5rem;border-top:1px solid #1f1f1f;padding-top:1.5rem}
+.qa-title{font-size:.85rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#555;margin-bottom:1rem}
+.qa-item{margin-bottom:1.5rem;border:1px solid #1f1f1f;border-radius:8px;overflow:hidden}
+.qa-question{background:#111;padding:.75rem 1rem;font-size:.92rem;color:#e0e0e0;font-weight:500;border-bottom:1px solid #1f1f1f}
+.qa-answer{padding:.75rem 1rem}
+.qa-answer .doc{font-size:.9rem}
+.qa-pending{padding:.75rem 1rem;color:#555;font-size:.88rem;font-style:italic}
+.qa-failed{padding:.75rem 1rem;color:#fca5a5;font-size:.88rem}
+.ask-form{margin-top:1.25rem}
+.ask-form textarea{width:100%;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#e0e0e0;font-size:.9rem;padding:.6rem .75rem;min-height:72px;resize:vertical;font-family:inherit}
+.ask-form textarea:focus{outline:none;border-color:#555}
+.ask-form-row{display:flex;gap:.5rem;margin-top:.5rem;align-items:center}
 @media(max-width:480px){.actions{flex-direction:column}}
 </style>
 </head>
@@ -472,6 +596,15 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
     <span class="badge {{.Topic.Status}}">{{.Topic.Status}}</span>
     {{if .Model}}<span class="model">via {{.Model}}</span>{{end}}
   </div>
+
+  {{if .Children}}
+  <div class="prereqs">
+    <div class="prereqs-title">Prerequisites</div>
+    {{range .Children}}
+    <a class="prereq-pill {{.Status}}" href="/topics/{{.ID}}">{{.Title}}</a>
+    {{end}}
+  </div>
+  {{end}}
 
   {{if eq .Topic.Status "ready"}}
   <div class="doc">{{.HTML}}</div>
@@ -489,18 +622,90 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
       <button class="btn btn-ghost" type="submit" style="color:#ef4444">Delete</button>
     </form>
   </div>
-<script>
-(function(){
-  var k=''; try{k=localStorage.getItem('study_api_key')||'';}catch(e){}
-  document.querySelectorAll('.page-api-key').forEach(function(el){el.value=k;});
-})();
-</script>
+
+  <div class="qa-section">
+    <div class="qa-title">Doubts &amp; Questions</div>
+    {{range .Comments}}
+    <div class="qa-item">
+      <div class="qa-question">{{.Question}}</div>
+      {{if eq .Status "answered"}}
+      <div class="qa-answer"><div class="doc">{{renderComment .Answer}}</div></div>
+      {{else if eq .Status "failed"}}
+      <div class="qa-failed">Could not answer this question. Try asking again.</div>
+      {{else}}
+      <div class="qa-pending"><span style="display:inline-block;width:.7rem;height:.7rem;border:2px solid #444;border-top-color:#fcd34d;border-radius:50%;animation:spin 1s linear infinite;margin-right:.4rem;vertical-align:middle"></span>Answering…</div>
+      {{end}}
+    </div>
+    {{end}}
+    <form class="ask-form" method="POST" action="/topics/{{.Topic.ID}}/comments">
+      <input type="hidden" name="api_key" class="page-api-key">
+      <textarea name="question" placeholder="Ask a question about this topic…" required></textarea>
+      <div class="ask-form-row">
+        <button class="btn btn-ghost" type="submit">Ask</button>
+        <span style="font-size:.8rem;color:#555">Answered by {{.Model}}</span>
+      </div>
+    </form>
+  </div>
 
   {{else if eq .Topic.Status "archived"}}
   <div class="doc">{{.HTML}}</div>
   <div class="actions">
     <span class="badge archived" style="padding:.4rem .75rem">Archived</span>
     <form method="POST" action="/topics/{{.Topic.ID}}/delete" onsubmit="return confirm('Delete this topic and its docs?')">
+      <input type="hidden" name="api_key" class="page-api-key">
+      <button class="btn btn-ghost" type="submit" style="color:#ef4444">Delete</button>
+    </form>
+  </div>
+
+  <div class="qa-section">
+    <div class="qa-title">Doubts &amp; Questions</div>
+    {{range .Comments}}
+    <div class="qa-item">
+      <div class="qa-question">{{.Question}}</div>
+      {{if eq .Status "answered"}}
+      <div class="qa-answer"><div class="doc">{{renderComment .Answer}}</div></div>
+      {{else if eq .Status "failed"}}
+      <div class="qa-failed">Could not answer this question.</div>
+      {{else}}
+      <div class="qa-pending">Answering…</div>
+      {{end}}
+    </div>
+    {{end}}
+    <form class="ask-form" method="POST" action="/topics/{{.Topic.ID}}/comments">
+      <input type="hidden" name="api_key" class="page-api-key">
+      <textarea name="question" placeholder="Ask a question about this topic…" required></textarea>
+      <div class="ask-form-row">
+        <button class="btn btn-ghost" type="submit">Ask</button>
+      </div>
+    </form>
+  </div>
+
+  {{else if eq .Topic.Status "decomposed"}}
+  <div class="status-box">
+    <div class="spinner" style="border-top-color:#93c5fd"></div>
+    <div class="label">Generating prerequisite concepts…</div>
+    <p style="font-size:.85rem;color:#555;margin-top:.5rem">This page refreshes automatically.</p>
+  </div>
+  <div class="actions" style="margin-top:1rem">
+    <form method="POST" action="/topics/{{.Topic.ID}}/delete" onsubmit="return confirm('Delete this topic?')">
+      <input type="hidden" name="api_key" class="page-api-key">
+      <button class="btn btn-ghost" type="submit" style="color:#ef4444">Delete</button>
+    </form>
+  </div>
+  <meta http-equiv="refresh" content="10">
+
+  {{else if eq .Topic.Status "failed"}}
+  <div class="status-box">
+    <div style="font-size:2rem;margin-bottom:.75rem">✗</div>
+    <div class="label" style="color:#fca5a5">Generation failed after 5 attempts</div>
+    <p style="font-size:.85rem;color:#555;margin-top:.5rem">The model could not generate this topic.</p>
+  </div>
+  <div class="actions" style="margin-top:1rem">
+    <form method="POST" action="/api/topics/{{.Topic.ID}}/retry">
+      <input type="hidden" name="api_key" class="page-api-key">
+      <button class="btn btn-ghost" type="submit">Retry</button>
+    </form>
+    <form method="POST" action="/topics/{{.Topic.ID}}/delete" onsubmit="return confirm('Delete this topic?')">
       <input type="hidden" name="api_key" class="page-api-key">
       <button class="btn btn-ghost" type="submit" style="color:#ef4444">Delete</button>
     </form>
@@ -521,5 +726,24 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
   <meta http-equiv="refresh" content="8">
   {{end}}
 </div>
+
+<script>
+(function(){
+  var k=''; try{k=localStorage.getItem('study_api_key')||'';}catch(e){}
+  document.querySelectorAll('.page-api-key').forEach(function(el){el.value=k;});
+})();
+</script>
+{{if or (eq .Topic.Status "generating") (eq .Topic.Status "decomposed") (eq .Topic.Status "queued")}}
+{{if .Comments}}
+<script>
+// Auto-refresh if any comment is pending/answering
+(function(){
+  var hasPending = {{range .Comments}}{{if or (eq .Status "pending") (eq .Status "answering")}}true||{{end}}{{end}}false;
+  if(hasPending) setTimeout(()=>location.reload(), 10000);
+})();
+</script>
+{{end}}
+{{end}}
 </body>
 </html>{{end}}`
+
