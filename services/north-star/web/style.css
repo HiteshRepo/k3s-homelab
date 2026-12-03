@@ -148,3 +148,6 @@ ol.due-list .due:hover{outline:1px solid var(--accent)}
   ol.due-list .due{flex-direction:row;align-items:baseline;gap:8px}
   ol.due-list .due .when{margin-left:auto}
 }
+details.later summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
+details.later p{margin:0 0 4px}
+details.later li .dot{color:var(--star)}

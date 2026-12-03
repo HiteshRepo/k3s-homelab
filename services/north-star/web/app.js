@@ -95,6 +95,15 @@
         el("span", "dot", "✓"), el("span", "t", rich(s.title)),
         el("span", "ev", [s.date ? fmtDate(s.date) : "", s.source || ""].filter(Boolean).join(" · "))))));
   }
+  // Inbox items: ideas tracked for later, not planned under a milestone yet. Folded by default.
+  function laterList(p) {
+    const items = (p.inbox || []).filter((s) => !s.done);
+    if (!items.length) return null;
+    return el("details", "later",
+      el("summary", null, `Later (${items.length})`),
+      el("p", "small muted", "Ideas tracked for later. Ask Claude to move one under a milestone when it's time."),
+      el("ol", "steps", items.map((s) => el("li", null, el("span", "dot", "◇"), el("span", "t", rich(s.title))))));
+  }
   function replanCue(r) {
     if (r.level === "ok") return null;
     const nothing = r.total === 0;
@@ -119,6 +128,7 @@
       shown.length ? el("ol", "steps", shown.map((s, i) => stepItem(s, i === 0))) : null,
       open.length > shown.length ? el("p", "small muted", `+${open.length - shown.length} more planned`) : null,
       doneList(done),
+      laterList(p),
       replanCue(p.replan));
   }
 
@@ -140,6 +150,7 @@
         el("summary", null, [rest.length ? `${rest.length} more planned` : "", done.length ? `${done.length} done` : ""].filter(Boolean).join(" · ")),
         rest.length ? el("ol", "steps", rest.map((s) => stepItem(s, false))) : null,
         doneList(done)) : null,
+      laterList(p),
       replanCue(p.replan));
   }
 
