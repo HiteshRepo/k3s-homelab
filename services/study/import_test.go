@@ -203,6 +203,46 @@ func TestIndexHidesLessonsAndTopicPageLinksThem(t *testing.T) {
 	}
 }
 
+func TestCoursePageListsLessonsInOrderAndLessonsLinkPrevNext(t *testing.T) {
+	a := newTestApp(t)
+	course := mustImport(t, a, `{"title":"The Course","content":"# Course"}`)
+	var ids []string
+	for _, title := range []string{"1.1 First", "1.2 Second", "1.3 Third"} {
+		ids = append(ids, mustImport(t, a, `{"title":"`+title+`","content":"# x","parent_id":"`+course.ID+`"}`).ID)
+	}
+
+	page := a.get(t, "/topics/"+course.ID).Body.String()
+	if !strings.Contains(page, `class="lesson-list"`) || strings.Contains(page, `class="prereq-pill`) {
+		t.Fatalf("course page should list lessons one per row, not as pills")
+	}
+	first, second, third := strings.Index(page, "1.1 First"), strings.Index(page, "1.2 Second"), strings.Index(page, "1.3 Third")
+	if first < 0 || !(first < second && second < third) {
+		t.Fatalf("lessons out of order: %d %d %d", first, second, third)
+	}
+
+	cases := []struct {
+		name       string
+		id         string
+		prev, next string // "" means the link must be absent
+	}{
+		{"first lesson", ids[0], "", ids[1]},
+		{"middle lesson", ids[1], ids[0], ids[2]},
+		{"last lesson", ids[2], ids[1], ""},
+	}
+	for _, c := range cases {
+		body := a.get(t, "/topics/"+c.id).Body.String()
+		for rel, want := range map[string]string{"prev": c.prev, "next": c.next} {
+			has := strings.Contains(body, `rel="`+rel+`"`)
+			if want == "" && has {
+				t.Errorf("%s: unexpected %s link", c.name, rel)
+			}
+			if want != "" && !strings.Contains(body, `href="/topics/`+want+`" rel="`+rel+`"`) {
+				t.Errorf("%s: missing %s link to %s", c.name, rel, want)
+			}
+		}
+	}
+}
+
 func TestGeneratedTopicsKeepPrerequisitesAndRegenerate(t *testing.T) {
 	a := newTestApp(t)
 	root, _ := a.store.createTopic("RBAC", TierFree)

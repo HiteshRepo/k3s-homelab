@@ -175,6 +175,8 @@ func (h *handler) handleTopicView(w http.ResponseWriter, r *http.Request) {
 		Parent   *Topic
 		Imported bool
 		Kids     string // heading for the children list
+		Prev     *Topic // neighbouring lessons in an imported course
+		Next     *Topic
 	}
 	d := data{Topic: t, Kids: "Prerequisites"}
 
@@ -198,7 +200,31 @@ func (h *handler) handleTopicView(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Comments, _ = h.store.listComments(id)
 	}
+	if d.Imported && d.Parent != nil {
+		siblings, err := h.store.listChildren(d.Parent.ID)
+		if err != nil {
+			log.Printf("topic %s: list siblings: %v", id, err)
+		}
+		d.Prev, d.Next = neighbours(siblings, id)
+	}
 	h.render(w, "topic", d)
+}
+
+// neighbours returns the topics just before and after id in list, or nil at either end.
+func neighbours(list []Topic, id string) (prev, next *Topic) {
+	for i := range list {
+		if list[i].ID != id {
+			continue
+		}
+		if i > 0 {
+			prev = &list[i-1]
+		}
+		if i+1 < len(list) {
+			next = &list[i+1]
+		}
+		return prev, next
+	}
+	return nil, nil
 }
 
 // handleTopicGet returns JSON for a topic (used by iOS Shortcut polling).
@@ -582,6 +608,14 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
 .prereqs-title{font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#555;margin-bottom:.5rem}
 .prereq-pill{display:inline-block;padding:.2rem .6rem;background:#1a1a1a;border:1px solid #2a2a2a;border-radius:4px;font-size:.82rem;color:#93c5fd;text-decoration:none;margin:.2rem .2rem .2rem 0}
 .prereq-pill:hover{background:#1e3a5f}
+.lesson-list{list-style:none;margin:0;padding:0}
+.lesson-list li{border-top:1px solid #1a1a1a}.lesson-list li:first-child{border-top:none}
+.lesson-list a{display:block;padding:.55rem .25rem;color:#e0e0e0;text-decoration:none;font-size:.95rem}
+.lesson-list a:hover{color:#93c5fd;background:#161616}
+.lesson-list a.queued,.lesson-list a.generating,.lesson-list a.archived{color:#6b7280}
+.lesson-nav{display:flex;justify-content:space-between;gap:1rem;margin-top:2rem;padding-top:1.25rem;border-top:1px solid #1f1f1f}
+.lesson-nav a{color:#3b82f6;text-decoration:none;font-size:.92rem}.lesson-nav a:hover{text-decoration:underline}
+.lesson-nav .next{margin-left:auto;text-align:right}
 .prereq-pill.ready{color:#4ade80}.prereq-pill.queued,.prereq-pill.generating,.prereq-pill.decomposed{color:#9ca3af}
 .actions{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:2rem;padding-top:1.5rem;border-top:1px solid #1f1f1f}
 .btn{padding:.5rem 1rem;border:none;border-radius:6px;cursor:pointer;font-size:.9rem;font-weight:600}
@@ -619,14 +653,27 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
   {{if .Children}}
   <div class="prereqs">
     <div class="prereqs-title">{{.Kids}}</div>
+    {{if .Imported}}
+    <ul class="lesson-list">
+      {{range .Children}}<li><a class="{{.Status}}" href="/topics/{{.ID}}">{{.Title}}</a></li>
+      {{end}}
+    </ul>
+    {{else}}
     {{range .Children}}
     <a class="prereq-pill {{.Status}}" href="/topics/{{.ID}}">{{.Title}}</a>
+    {{end}}
     {{end}}
   </div>
   {{end}}
 
   {{if eq .Topic.Status "ready"}}
   <div class="doc">{{.HTML}}</div>
+  {{if or .Prev .Next}}
+  <div class="lesson-nav">
+    {{with .Prev}}<a class="prev" href="/topics/{{.ID}}" rel="prev">← {{.Title}}</a>{{end}}
+    {{with .Next}}<a class="next" href="/topics/{{.ID}}" rel="next">{{.Title}} →</a>{{end}}
+  </div>
+  {{end}}
   <div class="actions">
     {{if not .Imported}}
     <form method="POST" action="/api/topics/{{.Topic.ID}}/regenerate">
