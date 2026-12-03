@@ -33,6 +33,7 @@ type Topic struct {
 	FailCount  int
 	RetryAfter *time.Time
 	ParentID   *string
+	Source     string // non-empty for imported topics
 	CreatedAt  time.Time
 	ArchivedAt *time.Time
 }
@@ -89,12 +90,21 @@ func openDB(path string) (*sql.DB, error) {
 }
 
 func (s *store) migrate() error {
-	// Check whether the topics table needs upgrading (v2 adds fail_count etc.)
+	// v2: add fail_count, retry_after, parent_id columns (full table recreation)
 	var colCount int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('topics') WHERE name='fail_count'`).Scan(&colCount)
 	if colCount == 0 {
 		if err := s.migrateTopicsSchema(); err != nil {
 			return fmt.Errorf("migrate topics schema: %w", err)
+		}
+	}
+
+	// v3: add source column (simple ALTER TABLE — nullable with default)
+	var srcCount int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('topics') WHERE name='source'`).Scan(&srcCount)
+	if srcCount == 0 {
+		if _, err := s.db.Exec(`ALTER TABLE topics ADD COLUMN source TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add source column: %w", err)
 		}
 	}
 
@@ -211,7 +221,7 @@ func (s *store) insertTopic(title string, tier Tier, parentID *string) (Topic, e
 		CreatedAt: time.Now().UTC(),
 	}
 	_, err := s.db.Exec(
-		`INSERT INTO topics (id, title, tier, status, fail_count, retry_after, parent_id, created_at) VALUES (?, ?, ?, ?, 0, NULL, ?, ?)`,
+		`INSERT INTO topics (id, title, tier, status, fail_count, retry_after, parent_id, source, created_at) VALUES (?, ?, ?, ?, 0, NULL, ?, '', ?)`,
 		t.ID, t.Title, t.Tier, t.Status, t.ParentID, t.CreatedAt,
 	)
 	if err != nil {
@@ -222,14 +232,14 @@ func (s *store) insertTopic(title string, tier Tier, parentID *string) (Topic, e
 
 func (s *store) getTopic(id string) (Topic, error) {
 	row := s.db.QueryRow(
-		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, created_at, archived_at FROM topics WHERE id = ?`, id,
+		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, source, created_at, archived_at FROM topics WHERE id = ?`, id,
 	)
 	return scanTopic(row)
 }
 
 func (s *store) listByStatus(status Status) ([]Topic, error) {
 	rows, err := s.db.Query(
-		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, created_at, archived_at FROM topics WHERE status = ? ORDER BY created_at DESC`,
+		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, source, created_at, archived_at FROM topics WHERE status = ? ORDER BY created_at DESC`,
 		status,
 	)
 	if err != nil {
@@ -241,7 +251,7 @@ func (s *store) listByStatus(status Status) ([]Topic, error) {
 
 func (s *store) listChildren(parentID string) ([]Topic, error) {
 	rows, err := s.db.Query(
-		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, created_at, archived_at FROM topics WHERE parent_id = ? ORDER BY created_at ASC`,
+		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, source, created_at, archived_at FROM topics WHERE parent_id = ? ORDER BY created_at ASC`,
 		parentID,
 	)
 	if err != nil {
@@ -324,7 +334,7 @@ func (s *store) deleteTopic(id string) error {
 
 func (s *store) nextQueued() (Topic, bool, error) {
 	row := s.db.QueryRow(
-		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, created_at, archived_at
+		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, source, created_at, archived_at
 		 FROM topics WHERE status = 'queued'
 		 AND (retry_after IS NULL OR retry_after <= datetime('now'))
 		 ORDER BY created_at ASC LIMIT 1`,
@@ -339,7 +349,7 @@ func (s *store) nextQueued() (Topic, bool, error) {
 // nextDecomposed returns a decomposed topic whose children are all done (ready/archived/failed).
 func (s *store) nextDecomposed() (Topic, bool, error) {
 	row := s.db.QueryRow(
-		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, created_at, archived_at
+		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, source, created_at, archived_at
 		 FROM topics t WHERE t.status = 'decomposed'
 		 AND (t.retry_after IS NULL OR t.retry_after <= datetime('now'))
 		 AND NOT EXISTS (
@@ -455,7 +465,7 @@ func scanTopic(row *sql.Row) (Topic, error) {
 	var retryAfter sql.NullTime
 	var parentID sql.NullString
 	var archivedAt sql.NullTime
-	err := row.Scan(&t.ID, &t.Title, &t.Tier, &t.Status, &t.FailCount, &retryAfter, &parentID, &t.CreatedAt, &archivedAt)
+	err := row.Scan(&t.ID, &t.Title, &t.Tier, &t.Status, &t.FailCount, &retryAfter, &parentID, &t.Source, &t.CreatedAt, &archivedAt)
 	if err != nil {
 		return Topic{}, err
 	}
@@ -478,7 +488,7 @@ func scanTopics(rows *sql.Rows) ([]Topic, error) {
 		var retryAfter sql.NullTime
 		var parentID sql.NullString
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&t.ID, &t.Title, &t.Tier, &t.Status, &t.FailCount, &retryAfter, &parentID, &t.CreatedAt, &archivedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Title, &t.Tier, &t.Status, &t.FailCount, &retryAfter, &parentID, &t.Source, &t.CreatedAt, &archivedAt); err != nil {
 			return nil, err
 		}
 		if retryAfter.Valid {

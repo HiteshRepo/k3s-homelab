@@ -148,7 +148,7 @@ func (s *store) importTopic(title string, tier Tier, parentID *string, content, 
 
 	now := time.Now().UTC()
 	t, err := scanTopic(tx.QueryRow(
-		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, created_at, archived_at
+		`SELECT id, title, tier, status, fail_count, retry_after, parent_id, source, created_at, archived_at
 		 FROM topics WHERE title = ? AND parent_id IS ? ORDER BY created_at ASC LIMIT 1`,
 		title, parentID,
 	))
@@ -157,7 +157,7 @@ func (s *store) importTopic(title string, tier Tier, parentID *string, content, 
 	case created:
 		t = Topic{ID: newUUID(), Title: title, Tier: tier, Status: StatusReady, ParentID: parentID, CreatedAt: now}
 		if _, err := tx.Exec(
-			`INSERT INTO topics (id, title, tier, status, fail_count, retry_after, parent_id, created_at) VALUES (?, ?, ?, ?, 0, NULL, ?, ?)`,
+			`INSERT INTO topics (id, title, tier, status, fail_count, retry_after, parent_id, source, created_at) VALUES (?, ?, ?, ?, 0, NULL, ?, '', ?)`,
 			t.ID, t.Title, t.Tier, t.Status, t.ParentID, t.CreatedAt,
 		); err != nil {
 			return Topic{}, false, fmt.Errorf("insert topic: %w", err)
