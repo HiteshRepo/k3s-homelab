@@ -157,6 +157,8 @@ The brain-capture tunnel route (`brain.hiteshpattanayak.com`) points to `http://
 
 The study queue tunnel route (`study.hiteshpattanayak.com`) points to `http://study.study.svc.cluster.local:8080` — add this in Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Public Hostnames.
 
+Study docs written elsewhere (e.g. a course written in Claude Code) skip the LLM via `POST /api/topics/import` (study API key), body `{"title", "content", "parent_id"?, "tier"?, "source"?}`. A course is one parent topic with one child per lesson; children are listed on the parent's page (in import order), not on the index. Re-importing the same title under the same parent adds a new version. Imported docs can't be regenerated, and a topic the worker still owns (queued, decomposed, generating) returns 409. Vault copies of lessons are named `<course>-<lesson>.md`.
+
 The North Star tunnel route (`north-star.hiteshpattanayak.com`) points to `http://north-star.north-star.svc.cluster.local:8080`. The plan data is behind the north-star API key (`make north-star-secret`); without the secret the pod does not start (missing secretKeyRef), and with an empty key it rejects every API request.
 
 See [SECOND-BRAIN.md](services/brain-capture/SECOND-BRAIN.md) for full documentation of the second brain system.

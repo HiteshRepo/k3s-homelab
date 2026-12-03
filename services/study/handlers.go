@@ -75,6 +75,7 @@ func (h *handler) register(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /{$}", h.handleIndex)
 	mux.HandleFunc("POST /api/topics", h.requireKey(h.handleCreateTopic))
+	mux.HandleFunc("POST /api/topics/import", h.requireKey(h.handleImport))
 	mux.HandleFunc("POST /topics/new", h.requireKey(h.handleTopicForm))
 	mux.HandleFunc("GET /topics/{id}", h.handleTopicView)
 	mux.HandleFunc("GET /api/topics/{id}", h.handleTopicGet)
@@ -98,6 +99,7 @@ func (h *handler) handleIndex(w http.ResponseWriter, r *http.Request) {
 		Archived   []Topic
 	}
 	ready, _ := h.store.listByStatus(StatusReady)
+	ready = rootsOnly(ready) // lessons and prerequisites are reached from their parent's page
 	generating, _ := h.store.listByStatus(StatusGenerating)
 	decomposed, _ := h.store.listByStatus(StatusDecomposed)
 	queued, _ := h.store.listByStatus(StatusQueued)
@@ -170,16 +172,29 @@ func (h *handler) handleTopicView(w http.ResponseWriter, r *http.Request) {
 		Model    string
 		Children []Topic
 		Comments []Comment
+		Parent   *Topic
+		Imported bool
+		Kids     string // heading for the children list
 	}
-	d := data{Topic: t}
+	d := data{Topic: t, Kids: "Prerequisites"}
 
 	d.Children, _ = h.store.listChildren(id)
+	if t.ParentID != nil {
+		if p, err := h.store.getTopic(*t.ParentID); err == nil {
+			d.Parent = &p
+		}
+	}
 
 	if t.Status == StatusReady || t.Status == StatusArchived {
 		doc, err := h.store.latestDoc(id)
 		if err == nil {
 			d.HTML = renderMarkdown(doc.Content)
 			d.Model = doc.ModelUsed
+			if isImported(doc.ModelUsed) {
+				d.Imported = true
+				d.Model = strings.TrimPrefix(doc.ModelUsed, importPrefix)
+				d.Kids = "Lessons"
+			}
 		}
 		d.Comments, _ = h.store.listComments(id)
 	}
@@ -205,6 +220,10 @@ func (h *handler) handleTopicGet(w http.ResponseWriter, r *http.Request) {
 // handleRegenerate re-generates the doc for a topic using the paid model.
 func (h *handler) handleRegenerate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if doc, err := h.store.latestDoc(id); err == nil && isImported(doc.ModelUsed) {
+		http.Error(w, "this doc was imported; re-import it instead of regenerating", http.StatusConflict)
+		return
+	}
 	if err := h.w.regenerate(r.Context(), id); err != nil {
 		log.Printf("regenerate %s: %v", id, err)
 		http.Error(w, "generation failed: "+err.Error(), http.StatusInternalServerError)
@@ -228,7 +247,7 @@ func (h *handler) handleArchive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	h.w.archiveVault(t.Title)
+	h.w.archiveVault(h.vaultTitleOf(t))
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -589,7 +608,7 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
 </head>
 <body>
 <div class="container">
-  <nav><a href="/">← Back</a></nav>
+  <nav><a href="/">← Back</a>{{if .Parent}} · <a href="/topics/{{.Parent.ID}}">{{.Parent.Title}}</a>{{end}}</nav>
   <h1>{{.Topic.Title}}</h1>
   <div class="meta">
     <span class="badge {{.Topic.Tier}}">{{.Topic.Tier}}</span>
@@ -599,7 +618,7 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
 
   {{if .Children}}
   <div class="prereqs">
-    <div class="prereqs-title">Prerequisites</div>
+    <div class="prereqs-title">{{.Kids}}</div>
     {{range .Children}}
     <a class="prereq-pill {{.Status}}" href="/topics/{{.ID}}">{{.Title}}</a>
     {{end}}
@@ -609,10 +628,12 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
   {{if eq .Topic.Status "ready"}}
   <div class="doc">{{.HTML}}</div>
   <div class="actions">
+    {{if not .Imported}}
     <form method="POST" action="/api/topics/{{.Topic.ID}}/regenerate">
       <input type="hidden" name="api_key" class="page-api-key">
       <button class="btn btn-ghost" type="submit">Regenerate with Claude</button>
     </form>
+    {{end}}
     <form method="POST" action="/api/topics/{{.Topic.ID}}/archive">
       <input type="hidden" name="api_key" class="page-api-key">
       <button class="btn btn-ghost" type="submit">Archive</button>
@@ -747,3 +768,26 @@ h1{font-size:1.6rem;font-weight:700;color:#fff;margin-bottom:.75rem;line-height:
 </body>
 </html>{{end}}`
 
+// rootsOnly drops topics that have a parent.
+func rootsOnly(ts []Topic) []Topic {
+	out := make([]Topic, 0, len(ts))
+	for _, t := range ts {
+		if t.ParentID == nil {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// vaultTitleOf is the name t's vault copy was written under (see vaultTitle).
+func (h *handler) vaultTitleOf(t Topic) string {
+	doc, err := h.store.latestDoc(t.ID)
+	if err != nil || !isImported(doc.ModelUsed) || t.ParentID == nil {
+		return t.Title
+	}
+	p, err := h.store.getTopic(*t.ParentID)
+	if err != nil {
+		return t.Title
+	}
+	return vaultTitle(t, &p)
+}
