@@ -72,3 +72,12 @@ test("short date for tiles", () => {
   assert.equal(O.shortDate("2026-12-13"), "13 Dec");
   assert.equal(O.shortDate("2027-01-04"), "4 Jan");
 });
+
+test("a pillar's goal comes from its umbrella plan when it has one", () => {
+  const consulting = plan("company", "AI Consulting", false, ms("a1", "Research", 25, [step("Collect posts")]), { role: "Main bet", deadline: { label: "Dec 2027" } });
+  const umbrella = plan("company", "Quiet Lever", true, ms("q1", "Identity", 25, [step("Confirm name")]), { role: "Umbrella company", goal: "₹100cr revenue", deadline: { label: "Dec 2035" } });
+  const g = O.groupPillars([consulting, umbrella])[0];
+  assert.equal(g.goal, "₹100cr revenue");
+  assert.equal(g.deadline.label, "Dec 2035");
+  assert.deepEqual(g.plans.map((p) => p.name), ["AI Consulting", "Quiet Lever"]);
+});

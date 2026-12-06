@@ -7,7 +7,7 @@
   const DUE_DAYS = 35;
   const WARN_DAYS = 7;
 
-  /** Plans grouped by pillar in API order; the main plan first. Pillar goal = the main plan's goal. */
+  /** Plans grouped by pillar in API order; the main plan first. Pillar goal = the umbrella plan's, else the main plan's. */
   function groupPillars(plans) {
     const order = [], by = {};
     plans.forEach((p) => {
@@ -18,7 +18,9 @@
       const list = by[pillar];
       const main = list.find((p) => !p.side) || list[0];
       const rest = list.filter((p) => p !== main);
-      return { pillar, goal: main.goal || "", deadline: main.deadline || null, plans: [main, ...rest] };
+      // The pillar's goal: an umbrella plan's (the company itself) if there is one, else the main plan's.
+      const head = list.find((p) => /^umbrella/i.test(p.role || "")) || main;
+      return { pillar, goal: head.goal || "", deadline: head.deadline || null, plans: [main, ...rest] };
     });
   }
 
