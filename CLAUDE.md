@@ -19,6 +19,8 @@ Run `make help` to list all available targets. Common ones:
 ```bash
 make gpu-node-setup         # Set up GPU support (NVIDIA driver → CUDA → container toolkit → k3s → device plugin)
 make lid-suspend-off        # Disable laptop suspend on lid close (run once after Ubuntu install)
+make no-sleep               # Never suspend, even on battery; clean power-off at critical battery (run once)
+make battery-conservation   # Cap battery charge at ~60% via a boot service (Lenovo ideapad_acpi; run once)
 make install-k3s            # Install K3s
 make kubeconfig             # Copy K3s kubeconfig to ~/.kube/config
 make set-github-username GITHUB_USERNAME=myuser  # Replace YOUR_USERNAME in all YAMLs
@@ -209,6 +211,9 @@ A secret in the `litellm` namespace cannot be referenced by a pod in the `ollama
 
 **brain-capture image must be manually restarted after pushes**
 ArgoCD doesn't restart pods when only the `latest` image tag changes. After pushing a new brain-capture image, SSH to the homelab and run: `kubectl rollout restart deployment/brain-capture -n brain-capture`
+
+**Laptop suspended during power cuts**
+GNOME's `sleep-inactive-battery-timeout` (900s, action `suspend`) suspended the node 15 minutes into every power cut, since nobody is ever at the keyboard. `HandleLidSwitch=ignore` doesn't help here, because that's GNOME idle suspend, not the lid. Fixed with `make no-sleep`, which masks `sleep/suspend/hibernate/hybrid-sleep.target` so nothing can suspend the machine, and sets UPower `CriticalPowerAction=PowerOff` (it was `HybridSleep`, which no longer works with those targets masked). A long outage now ends in a clean shutdown instead of a dead battery. Never test this with `systemctl suspend` on the live node.
 
 **MetalLB speaker FRR permission denied errors (cosmetic)**
 The MetalLB speaker pod (v0.15.x) logs continuous `permission denied` errors from the FRR sidecar container. This is a known bug — FRR is only used for BGP mode and these errors are harmless in L2 mode. Ignore them.

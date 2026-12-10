@@ -24,6 +24,37 @@ lid-suspend-off: ## Disable laptop suspend on lid close
 	  echo "Lid suspend disabled"; \
 	}
 
+SLEEP_TARGETS := sleep.target suspend.target hibernate.target hybrid-sleep.target
+
+.PHONY: no-sleep
+no-sleep: ## Never suspend (even on battery during a power cut); power off cleanly when battery is critical
+	@sudo systemctl mask $(SLEEP_TARGETS)
+	@sudo sed -i 's/^CriticalPowerAction=.*/CriticalPowerAction=PowerOff/' /etc/UPower/UPower.conf
+	@sudo systemctl restart upower
+	@echo "Sleep targets: $$(systemctl is-enabled $(SLEEP_TARGETS) | tr '\n' ' ')"
+	@grep '^CriticalPowerAction=' /etc/UPower/UPower.conf
+
+CONSERVATION_MODE_GLOB := /sys/bus/platform/drivers/ideapad_acpi/*/conservation_mode
+
+.PHONY: battery-conservation
+battery-conservation: ## Cap battery charge at ~60% (Lenovo conservation mode), reapplied on every boot
+	@ls $(CONSERVATION_MODE_GLOB) >/dev/null 2>&1 || { echo "Error: ideapad_acpi conservation_mode not found on this laptop"; exit 1; }
+	@printf '%s\n' \
+	  '[Unit]' \
+	  'Description=Enable Lenovo battery conservation mode (cap charge at ~60%%)' \
+	  'After=multi-user.target' \
+	  '' \
+	  '[Service]' \
+	  'Type=oneshot' \
+	  "ExecStart=/bin/sh -c 'echo 1 | tee $(CONSERVATION_MODE_GLOB) >/dev/null'" \
+	  '' \
+	  '[Install]' \
+	  'WantedBy=multi-user.target' \
+	  | sudo tee /etc/systemd/system/battery-conservation.service >/dev/null
+	@sudo systemctl daemon-reload
+	@sudo systemctl enable --now battery-conservation.service
+	@echo "Conservation mode: $$(cat $(CONSERVATION_MODE_GLOB))"
+
 .PHONY: gpu-node-setup
 gpu-node-setup: ## Set up GPU support on this node (NVIDIA driver → CUDA → container toolkit → k3s → device plugin)
 	bash gpu-node-setup.sh
