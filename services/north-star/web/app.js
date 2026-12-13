@@ -8,10 +8,11 @@
   const KEY_STORE = "north-star-api-key";
   const NAMES = { company: "Company", career: "Career", health: "Health", family: "Family", youtube: "YouTube", trading: "Trading" };
   const OVERVIEW = "overview";
+  const VISION = "vision"; // the first tab and the default: the board you read every morning
   const $ = (id) => document.getElementById(id);
   const view = $("view"), tabs = $("tabs"), status = $("status");
   let plans = [];
-  let active = (location.hash || "").slice(1) || OVERVIEW;
+  let active = (location.hash || "").slice(1) || VISION;
 
   // The API key lives only in this browser. Storage can be blocked (private mode), so fall back to memory.
   let memKey = "";
@@ -156,8 +157,8 @@
 
   // ---------- shell ----------
   function renderTabs() {
-    tabs.replaceChildren(...[OVERVIEW, ...pillarIds()].map((id) => {
-      const b = el("button", null, id === OVERVIEW ? "Overview" : nameOf(id));
+    tabs.replaceChildren(...[VISION, OVERVIEW, ...pillarIds()].map((id) => {
+      const b = el("button", null, id === VISION ? "Vision" : id === OVERVIEW ? "Overview" : nameOf(id));
       b.type = "button";
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(id === active));
@@ -167,6 +168,7 @@
   }
   function render() {
     renderTabs();
+    if (active === VISION) { view.replaceChildren(...vision.build()); return; }
     if (active === OVERVIEW) {
       view.replaceChildren(...(plans.length ? overview.cards(plans) : [el("p", "empty", "No plans found yet. Run /north-star-push on your Mac to copy them into the vault.")]), quick.card(), quick.notesCard());
       return;
@@ -181,7 +183,9 @@
     try { history.replaceState(null, "", "#" + pillar); } catch (_) { /* hash is optional */ }
     render();
     window.scrollTo(0, 0);
+    if (pillar === VISION) refreshVision();
   }
+  const refreshVision = () => vision.refresh(() => { if (active === VISION) render(); });
 
   // ---------- api key ----------
   function keyForm(message) {
@@ -240,8 +244,9 @@
       const body = await res.json();
       if (!res.ok || !body.success) throw new Error(body.error || "HTTP " + res.status);
       plans = body.data || [];
-      if (active !== OVERVIEW && !plans.some((p) => p.pillar === active)) active = OVERVIEW;
+      if (active !== OVERVIEW && active !== VISION && !plans.some((p) => p.pillar === active)) active = OVERVIEW;
       render();
+      refreshVision();
       quick.loadNotes();
       const skipped = (body.skipped || []).length ? ` · couldn't read ${body.skipped.join(", ")}` : "";
       status.textContent = "Updated " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) + skipped;
@@ -254,6 +259,7 @@
   }
 
   const overview = window.NorthStarOverview.create({ el, rich, nameOf, timeLeft, select });
+  const vision = window.NorthStarVision.create({ el, api });
   const quick = window.NorthStarQuickLog({
     el, api, nameOf,
     pillars: () => pillarIds().map((id) => ({ id, name: nameOf(id) })),

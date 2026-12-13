@@ -3,7 +3,7 @@
 //
 // Env: VAULT_PATH (default /vault), PLAN_DIR (default north-star-plan, relative to the vault), PORT (default 8080),
 // NORTH_STAR_API_KEY (required for /api/*; without it every API request is rejected),
-// NOTES_DIR (default north-star, relative to the vault), BRAIN_CAPTURE_URL, BRAIN_CAPTURE_API_KEY (Quick log).
+// NOTES_DIR (default north-star, relative to the vault), VISION_DIR (default north-star-vision, relative to the vault), BRAIN_CAPTURE_URL, BRAIN_CAPTURE_API_KEY (Quick log).
 package main
 
 import (
@@ -35,11 +35,12 @@ type envelope struct {
 }
 
 type server struct {
-	planDir  string
-	notesDir string
-	now      func() time.Time
-	apiKey   string
-	capture  captureClient
+	planDir   string
+	notesDir  string
+	visionDir string
+	now       func() time.Time
+	apiKey    string
+	capture   captureClient
 }
 
 // loadPlans parses every *.md in the plan folder. Files that fail to parse are reported, not fatal.
@@ -158,12 +159,13 @@ func (s *server) requireKey(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // securityHeaders keeps the page self-contained: no third-party scripts, styles or frames.
+// blob: images are the vision photo, fetched with the API key and shown from an object URL.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -175,6 +177,8 @@ func newMux(s *server) http.Handler {
 	mux.HandleFunc("GET /api/plans/{pillar}", s.requireKey(s.handlePlan))
 	mux.HandleFunc("GET /api/notes", s.requireKey(s.handleNotes))
 	mux.HandleFunc("POST /api/log", s.requireKey(s.handleLog))
+	mux.HandleFunc("GET /api/vision", s.requireKey(s.handleVision))
+	mux.HandleFunc("GET /api/vision/photo", s.requireKey(s.handleVisionPhoto))
 	static, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		log.Fatalf("embedded web files: %v", err)
@@ -199,6 +203,7 @@ func main() {
 	vault := envOr("VAULT_PATH", "/vault")
 	planDir := filepath.Join(vault, filepath.Clean("/"+envOr("PLAN_DIR", "north-star-plan")))
 	notesDir := filepath.Join(vault, filepath.Clean("/"+envOr("NOTES_DIR", captureFolder)))
+	visionDir := filepath.Join(vault, filepath.Clean("/"+envOr("VISION_DIR", "north-star-vision")))
 	if _, err := os.Stat(planDir); err != nil {
 		log.Printf("warning: plan folder %s not readable yet: %v", planDir, err)
 	}
@@ -213,7 +218,7 @@ func main() {
 	addr := ":" + envOr("PORT", "8080")
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           newMux(&server{planDir: planDir, notesDir: notesDir, now: time.Now, apiKey: apiKey, capture: capture}),
+		Handler:           newMux(&server{planDir: planDir, notesDir: notesDir, visionDir: visionDir, now: time.Now, apiKey: apiKey, capture: capture}),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      10 * time.Second,
 	}
